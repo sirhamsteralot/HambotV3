@@ -73,6 +73,12 @@ services:
       LinkFix__VideoProbeTimeoutSeconds: ${LINKFIX_VIDEO_PROBE_TIMEOUT_SECONDS:-}
       LinkFix__VideoProbeCacheMinutes: ${LINKFIX_VIDEO_PROBE_CACHE_MINUTES:-}
       LinkFix__SuppressOriginalEmbeds: ${LINKFIX_SUPPRESS_ORIGINAL_EMBEDS:-}
+      ReactionHighscores__MaxTrackedEmojisPerGuild: ${REACTIONHIGHSCORES_MAX_TRACKED_EMOJIS_PER_GUILD:-}
+      ReactionHighscores__MaxExcludedMessagesPerGuild: ${REACTIONHIGHSCORES_MAX_EXCLUDED_MESSAGES_PER_GUILD:-}
+      ReactionHighscores__TopCount: ${REACTIONHIGHSCORES_TOP_COUNT:-}
+      ReactionHighscores__BoardTopCount: ${REACTIONHIGHSCORES_BOARD_TOP_COUNT:-}
+      ReactionHighscores__PostEditMinIntervalSeconds: ${REACTIONHIGHSCORES_POST_EDIT_MIN_INTERVAL_SECONDS:-}
+      ReactionHighscores__BoardRefreshIntervalMinutes: ${REACTIONHIGHSCORES_BOARD_REFRESH_INTERVAL_MINUTES:-}
     volumes:
       - backups:/app/backups
     # The MCP endpoint's listen port, published loopback-only (FR-86): an agent on the

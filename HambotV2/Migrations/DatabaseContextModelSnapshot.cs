@@ -99,6 +99,19 @@ namespace HambotV2.Migrations
                     b.ToTable("CustomResponses");
                 });
 
+            modelBuilder.Entity("HambotV2.Connections.DatabaseContext+ExcludedReactionMessage", b =>
+                {
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal>("MessageId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.HasKey("GuildId", "MessageId");
+
+                    b.ToTable("ExcludedReactionMessages");
+                });
+
             modelBuilder.Entity("HambotV2.Connections.DatabaseContext+GuildLlmChannel", b =>
                 {
                     b.Property<decimal>("GuildId")
@@ -157,6 +170,15 @@ namespace HambotV2.Migrations
                     b.Property<string>("QuoteOfTheDayTemplate")
                         .HasColumnType("text");
 
+                    b.Property<decimal?>("ReactionHighscoreBoardChannelId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal?>("ReactionHighscoreBoardMessageId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal?>("ReactionHighscoreChannelId")
+                        .HasColumnType("numeric(20,0)");
+
                     b.HasKey("GuildId");
 
                     b.ToTable("GuildSettings");
@@ -199,6 +221,59 @@ namespace HambotV2.Migrations
                     b.ToTable("Quotes");
                 });
 
+            modelBuilder.Entity("HambotV2.Connections.DatabaseContext+ReactionHighscore", b =>
+                {
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("EmojiKey")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("MessageId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal?>("AnnouncementPostId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal>("AuthorId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal>("ChannelId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<int>("PeakScore")
+                        .HasColumnType("integer");
+
+                    b.HasKey("GuildId", "EmojiKey", "MessageId");
+
+                    b.ToTable("ReactionHighscores");
+                });
+
+            modelBuilder.Entity("HambotV2.Connections.DatabaseContext+ReactionScore", b =>
+                {
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal>("MessageId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("EmojiKey")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("ReactorId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal>("AuthorId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal>("ChannelId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.HasKey("GuildId", "MessageId", "EmojiKey", "ReactorId");
+
+                    b.ToTable("ReactionScores");
+                });
+
             modelBuilder.Entity("HambotV2.Connections.DatabaseContext+Reminder", b =>
                 {
                     b.Property<decimal>("OwnerDiscordId")
@@ -229,6 +304,19 @@ namespace HambotV2.Migrations
                     b.HasKey("OwnerDiscordId", "Number");
 
                     b.ToTable("Reminders");
+                });
+
+            modelBuilder.Entity("HambotV2.Connections.DatabaseContext+TrackedReactionEmoji", b =>
+                {
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("EmojiKey")
+                        .HasColumnType("text");
+
+                    b.HasKey("GuildId", "EmojiKey");
+
+                    b.ToTable("TrackedReactionEmojis");
                 });
 
             modelBuilder.Entity("HambotV2.Connections.DatabaseContext+User", b =>

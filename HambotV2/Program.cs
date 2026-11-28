@@ -9,6 +9,7 @@ using HambotV2.Llm;
 using HambotV2.Maintenance;
 using HambotV2.Mcp;
 using HambotV2.QuoteOfTheDay;
+using HambotV2.ReactionHighscores;
 using HambotV2.Reminders;
 using HambotV2.Scheduling;
 using HambotV2.SlashCommands;
@@ -63,7 +64,9 @@ namespace HambotV2
             {
                 // Only request the intents the bot actually uses; AllUnprivileged would make
                 // Discord.Net warn about unused intents at every connect (see DiscordClient).
-                GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent
+                // GuildMessageReactions feeds the reaction-highscore intake (unprivileged: no portal
+                // toggle; DM reactions are never read, so DirectMessageReactions stays off).
+                GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent | GatewayIntents.GuildMessageReactions
             }));
 
             // Read-only channel lookup over the shared client, so commands can validate channel arguments.
@@ -129,6 +132,17 @@ namespace HambotV2
                 new HttpLinkPreviewProbe(provider.GetRequiredService<LinkFixSettings>()));
             builder.Services.AddSingleton<LinkVideoProbe>();
             builder.Services.AddSingleton<EmbedLinkRepostService>();
+
+            // Reaction highscores: the intake/poster is attached by DiscordClient beside the link-repost
+            // listener (no loop of its own); the board refresh is a safety-net job on the shared
+            // PeriodicJobHost — board updates themselves are event-driven. The gateway seam wraps the
+            // shared client so tests run without a live connection.
+            var reactionHighscoresSettings = ReactionHighscoresSettings.FromConfiguration(builder.Configuration);
+            builder.Services.AddSingleton(reactionHighscoresSettings);
+            builder.Services.AddSingleton<IReactionHighscoreGateway>(serviceProvider =>
+                new DiscordReactionHighscoreGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
+            builder.Services.AddSingleton<ReactionHighscoreService>();
+            builder.Services.AddHostedService<ReactionHighscoreBoardRefreshService>();
 
             // Singleton so the cooldown timestamps are shared across messages; time comes from
             // an injectable TimeProvider for deterministic tests.

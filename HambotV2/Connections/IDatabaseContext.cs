@@ -29,6 +29,14 @@ namespace HambotV2.Connections
 
         DbSet<DatabaseContext.LinkFixMapping> LinkFixMappings { get; }
 
+        DbSet<DatabaseContext.TrackedReactionEmoji> TrackedReactionEmojis { get; }
+
+        DbSet<DatabaseContext.ExcludedReactionMessage> ExcludedReactionMessages { get; }
+
+        DbSet<DatabaseContext.ReactionScore> ReactionScores { get; }
+
+        DbSet<DatabaseContext.ReactionHighscore> ReactionHighscores { get; }
+
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     }
 }

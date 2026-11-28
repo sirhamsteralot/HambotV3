@@ -31,14 +31,14 @@ namespace BotTests
             "agenttier", "backup", "backups", "banlist", "banuser", "bio", "cancelreminder", "commandpermission", "health",
             "help", "linkfix", "linkfixmap", "llmchannels", "llmchat", "llminterval", "llmstatus", "llmswitch", "llmupdate", "model",
             "notifychannel", "persona",
-            "presence", "quoteoftheday", "remindme", "reminders", "restorebackup",
+            "presence", "quoteoftheday", "reactionhighscoreboard", "reactionhighscorechannel", "reactionhighscoreignore", "reactiontrack", "remindme", "reminders", "restorebackup",
             "searchquotes", "settings", "unbanuser", "userpermission", "version", "avatar", "banner",
         ];
 
         private static readonly string[] ExpectedTextOnly =
         [
             "addresponse", "hello", "importquotes", "listresponses", "quote",
-            "removeresponse", "removequote",
+            "reactionhighscores", "removeresponse", "removequote",
         ];
 
         private static CommandService CreateRegisteredCommandService()

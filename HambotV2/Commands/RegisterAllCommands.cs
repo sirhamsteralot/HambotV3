@@ -3,6 +3,7 @@ using HambotV2.Commands.BackupCommands;
 using HambotV2.Commands.LinkFixCommands;
 using HambotV2.Commands.LlmCommands;
 using HambotV2.Commands.QuoteCommands;
+using HambotV2.Commands.ReactionHighscoreCommands;
 using HambotV2.Commands.ReminderCommands;
 using HambotV2.Commands.ResponseCommands;
 using HambotV2.Commands.SystemCommands;
@@ -11,6 +12,7 @@ using HambotV2.LinkFix;
 using HambotV2.Llm;
 using HambotV2.Maintenance;
 using HambotV2.QuoteOfTheDay;
+using HambotV2.ReactionHighscores;
 using HambotV2.Scheduling;
 using HambotV2.Watchdog;
 
@@ -44,7 +46,10 @@ namespace HambotV2.Commands
             ILlmUpdateService? llmUpdateService = null,
             LlmRuntimeOptions? runtimeOptions = null,
             ILinkMappingStore? linkMappingStore = null,
-            LinkFixSettings? linkFixSettings = null)
+            LinkFixSettings? linkFixSettings = null,
+            ReactionHighscoresSettings? reactionHighscoresSettings = null,
+            ReactionHighscoreService? reactionHighscoreService = null,
+            IReactionHighscoreGateway? reactionHighscoreGateway = null)
         {
             RegisterSystemCommands.RegisterCommands(commandService, notificationChannelStore, healthSnapshotProvider, presenceService, httpContentDownloader);
             RegisterQuoteCommands.RegisterCommands(commandService, quoteSearchBacklog ?? new QuoteSearchBacklog(), quoteOfTheDaySettings, httpContentDownloader);
@@ -53,6 +58,7 @@ namespace HambotV2.Commands
             RegisterBackupCommands.RegisterCommands(commandService, backupManager, maintenanceMode, notificationPublisher);
             RegisterLlmCommands.RegisterCommands(commandService, llmGate, llmSettings, llmUpdateService, runtimeOptions, guildChannelLookup);
             RegisterLinkFixCommands.RegisterCommands(commandService, linkMappingStore, linkFixSettings);
+            RegisterReactionHighscoreCommands.RegisterCommands(commandService, reactionHighscoresSettings, reactionHighscoreService, reactionHighscoreGateway, guildChannelLookup);
         }
     }
 }

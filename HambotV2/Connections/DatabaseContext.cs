@@ -26,6 +26,14 @@ namespace HambotV2.Connections
 
         public DbSet<LinkFixMapping> LinkFixMappings { get; set; }
 
+        public DbSet<TrackedReactionEmoji> TrackedReactionEmojis { get; set; }
+
+        public DbSet<ExcludedReactionMessage> ExcludedReactionMessages { get; set; }
+
+        public DbSet<ReactionScore> ReactionScores { get; set; }
+
+        public DbSet<ReactionHighscore> ReactionHighscores { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             // Per-guild scoping: tiers and settings are keyed per guild.
@@ -42,6 +50,10 @@ namespace HambotV2.Connections
             modelBuilder.Entity<BotBan>().HasKey(ban => new { ban.GuildId, ban.DiscordId });
             modelBuilder.Entity<GuildLlmChannel>().HasKey(row => new { row.GuildId, row.ChannelId });
             modelBuilder.Entity<LinkFixMapping>().HasKey(mapping => mapping.OriginHost);
+            modelBuilder.Entity<TrackedReactionEmoji>().HasKey(row => new { row.GuildId, row.EmojiKey });
+            modelBuilder.Entity<ExcludedReactionMessage>().HasKey(row => new { row.GuildId, row.MessageId });
+            modelBuilder.Entity<ReactionScore>().HasKey(row => new { row.GuildId, row.MessageId, row.EmojiKey, row.ReactorId });
+            modelBuilder.Entity<ReactionHighscore>().HasKey(row => new { row.GuildId, row.EmojiKey, row.MessageId });
         }
 
         public class User
@@ -94,6 +106,15 @@ namespace HambotV2.Connections
 
             /// <summary>Opt-in: this guild gets link reposts with fixed-embed mirror links; false = no message is scanned.</summary>
             public bool LinkFixEnabled { get; set; }
+
+            /// <summary>The channel new reaction highscores are announced in; null = no announcements.</summary>
+            public ulong? ReactionHighscoreChannelId { get; set; }
+
+            /// <summary>The channel the permanent reaction-highscore board post lives in; null = no permanent post.</summary>
+            public ulong? ReactionHighscoreBoardChannelId { get; set; }
+
+            /// <summary>The permanent board post's message id, so later board changes edit it in place; null = not created yet.</summary>
+            public ulong? ReactionHighscoreBoardMessageId { get; set; }
 
             /// <summary>The guild's cooldown override for the given tier (0–3, the per-guild configurable tiers); null = inherit the global default.</summary>
             public int? GetCooldownOverride(int tier) => tier switch
@@ -232,6 +253,70 @@ namespace HambotV2.Connections
 
             /// <summary>The mirror host the origin's links are rewritten to (e.g. <c>vxtwitter.com</c>).</summary>
             public string MirrorHost { get; set; } = string.Empty;
+        }
+
+        /// <summary>
+        /// One tracked emoji of a guild's reaction-highscore board, scoped per guild. The key is the
+        /// unicode emoji itself, or the custom emoji's id as a string.
+        /// </summary>
+        public class TrackedReactionEmoji
+        {
+            public ulong GuildId { get; set; }
+
+            /// <summary>Unicode emoji string, or the custom emoji id as a string.</summary>
+            public string EmojiKey { get; set; } = string.Empty;
+        }
+
+        /// <summary>A message excluded from reaction highscores, scoped per guild; its score rows are retained and suppressed at read.</summary>
+        public class ExcludedReactionMessage
+        {
+            public ulong GuildId { get; set; }
+
+            public ulong MessageId { get; set; }
+        }
+
+        /// <summary>
+        /// One reaction counted on the highscore board, scoped per guild: adds insert, removals delete.
+        /// No message content is stored — ids and the emoji key only.
+        /// </summary>
+        public class ReactionScore
+        {
+            public ulong GuildId { get; set; }
+
+            public ulong ChannelId { get; set; }
+
+            public ulong MessageId { get; set; }
+
+            /// <summary>The reacted-to message's author; self-reactions never score, so the row is never written for them.</summary>
+            public ulong AuthorId { get; set; }
+
+            /// <summary>Unicode emoji string, or the custom emoji id as a string.</summary>
+            public string EmojiKey { get; set; } = string.Empty;
+
+            public ulong ReactorId { get; set; }
+        }
+
+        /// <summary>
+        /// A message's reaction-highscore record per (guild, emoji): the peak score every display shows
+        /// (never decreases) and, once the message has held the lead, the bot's announcement post id.
+        /// </summary>
+        public class ReactionHighscore
+        {
+            public ulong GuildId { get; set; }
+
+            public string EmojiKey { get; set; } = string.Empty;
+
+            public ulong MessageId { get; set; }
+
+            public ulong ChannelId { get; set; }
+
+            public ulong AuthorId { get; set; }
+
+            /// <summary>Maximum live score the message ever reached for this emoji; updated on adds only.</summary>
+            public int PeakScore { get; set; }
+
+            /// <summary>The announcement post's message id in the highscore channel; null while the message has never led.</summary>
+            public ulong? AnnouncementPostId { get; set; }
         }
     }
 }

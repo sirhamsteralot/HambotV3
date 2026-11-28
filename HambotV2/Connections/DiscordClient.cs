@@ -2,6 +2,7 @@ using Discord;
 using Discord.WebSocket;
 using HambotV2.Commands;
 using HambotV2.LinkFix;
+using HambotV2.ReactionHighscores;
 using HambotV2.SlashCommands;
 
 namespace HambotV2.Connections
@@ -15,10 +16,11 @@ namespace HambotV2.Connections
         private readonly SlashCommandService _slashCommandService;
         private readonly ButtonPaginationService _buttonPaginationService;
         private readonly EmbedLinkRepostService _embedLinkRepostService;
+        private readonly ReactionHighscoreService _reactionHighscoreService;
         private readonly string _logFormat;
         private readonly DiscordSocketClient _client;
 
-        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, DiscordSocketClient client)
+        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, ReactionHighscoreService reactionHighscoreService, DiscordSocketClient client)
         {
             _logger = logger;
             _configuration = configuration;
@@ -27,6 +29,7 @@ namespace HambotV2.Connections
             _slashCommandService = slashCommandService;
             _buttonPaginationService = buttonPaginationService;
             _embedLinkRepostService = embedLinkRepostService;
+            _reactionHighscoreService = reactionHighscoreService;
             _logFormat = configuration["BotConfiguration:LogFormat"]!;
             // The client comes from DI (shared with ReminderDmSender, container-owned);
             // its gateway intents are configured once at the composition root.
@@ -54,6 +57,10 @@ namespace HambotV2.Connections
             // Link reposts: also unconditional — the per-guild opt-in is checked per message, so a
             // guild that never enabled the feature costs one string check.
             _embedLinkRepostService.Attach(_client);
+
+            // Reaction highscores: unconditional too — the per-guild tracked-emoji set is checked per
+            // event, so a guild that tracks nothing costs one database read only for matching emojis.
+            _reactionHighscoreService.Attach(_client);
 
             await _client.LoginAsync(TokenType.Bot, _configuration["Secrets:BotToken"]);
             await _client.StartAsync();
