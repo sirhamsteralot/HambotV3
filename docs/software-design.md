@@ -57,6 +57,8 @@ Hosted services (all in the same process):
   · ChatParticipationService (§3.21, **(planned)**; LLM chat replies; inactive without `Llm:ApiKey`)
   · FuelUsageIngestionService (§3.24, **(planned)**; Torque upload receive path; inactive without
     `FuelUsageMonitor:Enabled` + a token)
+  · ReactionHighscoreBoardRefreshService (§3.25; the permanent board post's timed safety net — the updates
+    themselves are event-driven off the attached `ReactionHighscoreService`)
 ```
 
 ### 2.1 Composition root — `HambotV2/Program.cs`
@@ -65,17 +67,17 @@ Registers `appsecrets.json` then environment variables (env wins), replaces logg
 
 | Lifetime | Registrations |
 |---|---|
-| Singleton | Shared `DiscordSocketClient` (intents below; container-disposed; also used by the reminder DM sender and the quote-of-the-day sender); `CommandService`; `GuildSettingsService` (per-guild identifier/tier cache); `IVirtualCommandRunner` + `SlashCommandService` (§3.15); `QuoteSearchBacklog` + `ButtonPaginationService` (§3.19); `ICooldownService` + `TimeProvider.System`; `IScheduledDeliverySignal` + reminder source/sender (§3.8); quote-of-the-day sender (§3.17); `IPresenceService` + gateway seam + `IHttpContentDownloader` (§3.10, §3.6); maintenance/backup/notification/health/gateway-status set (§3.13, §5.2); MCP client/tools/status set (§3.11); LLM foundation set (§3.12): `LlmSettings`, `ILlmClient` (only when `Llm:ApiKey` is set), `ILlmModelResolver`, `ILlmUsageTracker`, `ILlmGate`, `LlmPromptBuilder`, `IChatContextCollector`, `LlmRuntimeOptions` (runtime job intervals), `ILlmUpdateService` (the same singleton instance as the hosted `PresenceUpdateService`). `IPresenceService` is resolved eagerly in `Main` so its Ready subscription exists before the gateway starts. LLM participation state (§3.21, **(planned)**) — activity counters, per-guild bounds, run locks — lives inside the hosted `ChatParticipationService`. Link reposts (§3.23): `LinkFixSettings`, `ILinkMappingStore` + `LinkMappingStore` (mapping snapshot), `ILinkPreviewProbe` + `LinkVideoProbe` (the Reddit video gate's checks and their cache), `EmbedLinkRepostService` (attached by `DiscordClient`, not hosted — no loop of its own). Torque upload ingestion (§3.24, **(planned)**): `FuelUsageMonitorSettings`, `FuelUsageIngestionStatus` + `IFuelUsageIngestionStatus` (counters and endpoint state, the `IMcpEndpointStatus` role). |
+| Singleton | Shared `DiscordSocketClient` (intents below; container-disposed; also used by the reminder DM sender and the quote-of-the-day sender); `CommandService`; `GuildSettingsService` (per-guild identifier/tier cache); `IVirtualCommandRunner` + `SlashCommandService` (§3.15); `QuoteSearchBacklog` + `ButtonPaginationService` (§3.19); `ICooldownService` + `TimeProvider.System`; `IScheduledDeliverySignal` + reminder source/sender (§3.8); quote-of-the-day sender (§3.17); `IPresenceService` + gateway seam + `IHttpContentDownloader` (§3.10, §3.6); maintenance/backup/notification/health/gateway-status set (§3.13, §5.2); MCP client/tools/status set (§3.11); LLM foundation set (§3.12): `LlmSettings`, `ILlmClient` (only when `Llm:ApiKey` is set), `ILlmModelResolver`, `ILlmUsageTracker`, `ILlmGate`, `LlmPromptBuilder`, `IChatContextCollector`, `LlmRuntimeOptions` (runtime job intervals), `ILlmUpdateService` (the same singleton instance as the hosted `PresenceUpdateService`). `IPresenceService` is resolved eagerly in `Main` so its Ready subscription exists before the gateway starts. LLM participation state (§3.21, **(planned)**) — activity counters, per-guild bounds, run locks — lives inside the hosted `ChatParticipationService`. Link reposts (§3.23): `LinkFixSettings`, `ILinkMappingStore` + `LinkMappingStore` (mapping snapshot), `ILinkPreviewProbe` + `LinkVideoProbe` (the Reddit video gate's checks and their cache), `EmbedLinkRepostService` (attached by `DiscordClient`, not hosted — no loop of its own). Torque upload ingestion (§3.24, **(planned)**): `FuelUsageMonitorSettings`, `FuelUsageIngestionStatus` + `IFuelUsageIngestionStatus` (counters and endpoint state, the `IMcpEndpointStatus` role). Reaction highscores (§3.25): `ReactionHighscoresSettings`, `IReactionHighscoreGateway` + `DiscordReactionHighscoreGateway` (the narrow seam over the shared client), `ReactionHighscoreService` (attached by `DiscordClient`, not hosted), `ReactionHighscoreBoardRefreshService` (hosted; its job runs on a `PeriodicJobHost`). |
 | Transient | `ICommandHandler` → `CommandHandler` (per message, disposed after use), `IPermissionsService`, `DatabaseContext` (also mapped onto `IDatabaseContext`). |
-| Hosted | The six active services listed above (plus `ContextPipelineHost` (§3.20), `ChatParticipationService` (§3.21) and `FuelUsageIngestionService` (§3.24), all **(planned)**). |
+| Hosted | The services listed above plus `ReactionHighscoreBoardRefreshService` (§3.25), and `ContextPipelineHost` (§3.20), `ChatParticipationService` (§3.21) and `FuelUsageIngestionService` (§3.24), the latter three **(planned)**. |
 
 ## 3. Component Design
 
 ### 3.1 Discord connection — gateway message intake
 
-`Connections/DiscordClient.cs` — logs in and forwards messages to a freshly resolved `ICommandHandler` when they start with the guild's effective identifier (per-guild override via `IGuildSettingsService`; global default in DMs). Ignores bot/webhook messages, including its own. Also attaches the shared client's surface handlers: the pagination button handler (§3.19) and the link-repost listener (§3.23) unconditionally, and the slash interaction handlers when `SlashCommands:Enabled` (§3.15).
+`Connections/DiscordClient.cs` — logs in and forwards messages to a freshly resolved `ICommandHandler` when they start with the guild's effective identifier (per-guild override via `IGuildSettingsService`; global default in DMs). Ignores bot/webhook messages, including its own. Also attaches the shared client's surface handlers: the pagination button handler (§3.19), the link-repost listener (§3.23), and the reaction-highscore intake (§3.25) unconditionally, and the slash interaction handlers when `SlashCommands:Enabled` (§3.15).
 
-- Intents: `Guilds | GuildMessages | DirectMessages | MessageContent` — only what the bot uses; never `AllUnprivileged` (it warns about unused intents).
+- Intents: `Guilds | GuildMessages | DirectMessages | MessageContent | GuildMessageReactions` — only what the bot uses; never `AllUnprivileged` (it warns about unused intents). `GuildMessageReactions` feeds the §3.25 intake; it is unprivileged (no developer-portal toggle, C-3 unaffected), and `DirectMessageReactions` stays off because DM reactions are never read.
 - Gateway logs bridge to the host logger via `BotConfiguration:LogFormat`; connect/disconnect logged; keep-alive logs state every 5 min; clean logout on shutdown.
 
 Tests: identifier-prefix routing and ignore rules via the pipeline suites (`TestCommandHandler.cs`, `TestCommandInfrastructure.cs`); the hosted service itself is thin Discord.Net glue.
@@ -147,7 +149,11 @@ GuildSetting 1 ──< User            key (GuildId, DiscordId)            Permi
 Reminder     key (OwnerDiscordId, Number) — user-scoped, not guild-scoped: Message 1–500, DueAtUtc, nullable GuildId/RecurrenceInterval/FailedAtUtc (§3.8, §3.14)
 BotSetting   key Key — global key-value scalars: notification channel id (§3.13), global persona override and model override (§3.12)
 LinkFixMapping key OriginHost — override mirror host, one row per repointed origin (§3.23, FR-198)
-GuildSetting columns: CommandIdentifier override, per-tier cooldown overrides, OperatorAgentTier (§3.11), quote-of-the-day config (§3.17), nullable Persona (§3.12, FR-156), LlmIncludeChat opt-in (§3.12, FR-154), LlmReplyEnabled + LlmReplyDailyCap participation opt-in/cap (§3.21, FR-170/179, **(planned)**), LinkFixEnabled opt-in (§3.23, FR-192)
+             1 ──< TrackedReactionEmoji    key (GuildId, EmojiKey)         per-guild tracked-emoji set (§3.25, FR-217)
+             1 ──< ExcludedReactionMessage key (GuildId, MessageId)        suppressed highscore messages (§3.25, FR-220)
+ReactionScore key (GuildId, MessageId, EmojiKey, ReactorId) — one row per reaction: ChannelId, AuthorId, TimestampUtc (§3.25, FR-218/226)
+ReactionHighscore key (GuildId, EmojiKey, MessageId) — PeakScore + nullable AnnouncementPostId: the per-message peak every board and announcement displays; the post id is set once the message has held the lead, so new peaks edit that one post instead of reposting (§3.25, FR-218/221/226)
+GuildSetting columns: CommandIdentifier override, per-tier cooldown overrides, OperatorAgentTier (§3.11), quote-of-the-day config (§3.17), nullable Persona (§3.12, FR-156), LlmIncludeChat opt-in (§3.12, FR-154), LlmReplyEnabled + LlmReplyDailyCap participation opt-in/cap (§3.21, FR-170/179, **(planned)**), LinkFixEnabled opt-in (§3.23, FR-192), nullable ReactionHighscoreChannelId / ReactionHighscoreBoardChannelId / ReactionHighscoreBoardMessageId (§3.25, FR-226)
 ```
 
 Migrations (`HambotV2/Migrations/`) apply automatically on startup (`Database.Migrate()` before the gateway); an unreachable database is a critical log line + non-zero exit. Regenerate with `dotnet ef migrations add <Name>` from `HambotV2/` (`DesignTimeDatabaseContextFactory` avoids running startup). Pre-`PerGuildScoping` rows keep sentinel `GuildId = 0` (matches no real guild; re-grant per guild).
@@ -424,7 +430,7 @@ s slash interaction ──► SlashCommandLineBuilder ──► virtual text lin
                                                      carries components, so buttons work on ephemeral replies (§3.19)
 ```
 
-- **Eligibility** is declared per command via `ICommand.ApplicationCommand` (typed options, a single free-form `arguments` fallback, or none): administrative/configuration commands (permissions, settings, bans, agent tier, presence/bio/images, health, notifications, backups, `quoteoftheday`, the LLM commands `llmstatus`, `llmswitch`, `llmupdate`, `llminterval`, `model`, `persona`, `llmcontext`, `llmchannels` — plus, planned per §3.21, `llmreply`, `llmreplycap`, `llmkeywords` — and `linkfix`, `linkfixmap`), invoker-scoped commands (reminders), `/searchquotes`, `/version`, `/help`. Community-facing commands (`quote`, `removequote`, `importquotes`, custom responses, `hello`) stay text-only.
+- **Eligibility** is declared per command via `ICommand.ApplicationCommand` (typed options, a single free-form `arguments` fallback, or none): administrative/configuration commands (permissions, settings, bans, agent tier, presence/bio/images, health, notifications, backups, `quoteoftheday`, the LLM commands `llmstatus`, `llmswitch`, `llmupdate`, `llminterval`, `model`, `persona`, `llmcontext`, `llmchannels` — plus, planned per §3.21, `llmreply`, `llmreplycap`, `llmkeywords` — and `linkfix`, `linkfixmap`, and the reaction-highscore admin commands `reactiontrack`, `reactionhighscoreignore`, `reactionhighscorechannel`, `reactionhighscoreboard` (§3.25)), invoker-scoped commands (reminders), `/searchquotes`, `/version`, `/help`. Community-facing commands (`quote`, `removequote`, `importquotes`, custom responses, `hello`, `reactionhighscores`) stay text-only.
 - On the first gateway Ready, `SlashCommandService` builds one definition per eligible command (validating Discord's limits) and pushes them as one bulk global overwrite (idempotent); failure logs critical and leaves the text surface intact.
 
 Tests: `TestSlashCommands.cs`.
@@ -770,6 +776,68 @@ Torque app ──GET|POST ?v=8&session=…&time=…&eml=…&kd=87.5&kc=2140…�
 
 Tests: `BotTests/TestFuelUsageMonitor.cs` — the gate matrix (each status, the check order, maintenance, a `PathSecret` match and near-miss), parser boundaries (`v`/`session`/`id`/`time`/`eml`/`profileName`, last-occurrence-wins duplicates, unseen PID keys, unparsable and `NaN` values dropped per key, `0.0` kept, epoch-ms conversion and out-of-range rejection, the 128-key cap, ignored `unit`/`profile` keys), body handling (a multipart upload acknowledged and discarded with no temp file or database write, a CSV body with no query string acking as not-a-sample, a body beside a real sample changing nothing, over-cap `413`, the discarded byte total), the ack ordering and the drop path over a capacity-1 channel, the rate window over `FakeTimeProvider`, `!health` row formatting (active, disabled reasons, counters after a burst), and a loopback smoke run over `FuelUsageWebHost` on `http://127.0.0.1:0` (GET/POST parity, an ignored body, `401`/`404`/`414`/`429`/`503`, exact `OK!` bytes, and that nothing is persisted). `FuelUsageWebHost` is production code — the hosted service starts the app through it — so the smoke test exercises the real pipeline rather than an `Microsoft.AspNetCore.Mvc.Testing` copy of it, and `BotTests` needs no new package.
 
+### 3.25 Emoji reaction highscores — tracked emojis, new-highscore announcements, permanent board
+
+FR-215–FR-227 in §2.30. Code in `HambotV2/ReactionHighscores/` + `Commands/ReactionHighscoreCommands/`. Delimitation from the hall-of-fame roadmap task: that one digests the best *messages* on a schedule; this keeps a per-emoji *highscore board*, announces a new highscore at the moment it happens, and maintains a permanent post. When both get built, one reaction intake feeds both — the shared part ends at the gated event stream below.
+
+The §3.1 intent list includes `GuildMessageReactions` (explicit, minimal-intent rule; unprivileged — no portal toggle, C-3 unaffected), and `DiscordClient` attaches the intake like `EmbedLinkRepostService.Attach(_client)` (§3.23). The Discord access goes through the narrow `IReactionHighscoreGateway` seam (message resolution cache-first with one bounded REST fetch, channel/user lookup, guild-emoji validation, message-exists check), so tests run without a live gateway.
+
+```
+guild message ──ReactionAdded / ReactionRemoved──► ReactionHighscoreService (attached, not hosted)
+                                                         │
+                              gate, no write unless: emoji ∈ TrackedReactionEmoji(guild)    (FR-217)
+                                                   message ∉ ExcludedReactionMessage(guild)     (FR-220)
+                                                   message author is human · reactor is human · reactor ≠ author (FR-218)
+                                                   (DMs ignored; uncached message → one bounded REST fetch, failure drops the event — FR-216)
+                                                         │
+                              ReactionAdded   → upsert ReactionScore (key GuildId+MessageId+EmojiKey+ReactorId)
+                              ReactionRemoved → delete that row
+                                                         │
+                              live score = COUNT(DISTINCT ReactorId) within window (FR-219; WindowDays 0 = all-time)
+                              peak = max live score ever for (guild, emoji, message) — ReactionHighscore.PeakScore,
+                              updated on adds only, never decreases (removal / window expiry lower only the live score)
+                              EVERY display (announcement, on-demand board, permanent board) shows peaks, never live counts
+                                                         │
+                              peak strictly > incumbent leader's peak for (guild, emoji)? ──yes──► announcement (FR-221) — one post per
+                                (guild, emoji, message): no post yet → create it, store AnnouncementPostId (FR-226);
+                                tie keeps incumbent · no leader yet = inaugural highscore.
+                                peak rises on a message with a post → EDIT that post in place (new peak), never repost;
+                                removal / window expiry → never creates or edits it.
+                                                         │                into GuildSetting.ReactionHighscoreChannelId:
+                                                         │                emoji · peak · jump link · author as plain text,
+                                                         │                AllowedMentions.None; channel off/unset → no post, no error
+                                                         ▼
+                              every tracked-emoji ReactionAdded/ReactionRemoved + every admin change → board dirty → re-render
+                              permanent post (if ReactionHighscoreBoardChannelId set, FR-224):
+                                create once (store ReactionHighscoreBoardMessageId), then edit in place;
+                                ranks and displays by peak, like !reactionhighscores; re-create once if deleted.
+                                timed loop (ReactionHighscoreBoardRefreshService, one job on PeriodicJobHost,
+                                BoardRefreshIntervalMinutes) = safety net only: re-creates a post deleted without a
+                                later event — events drive updates, not the timer.
+                              Edit throttle with deferral (all bot-maintained posts: board + announcements):
+                                ≤ 1 edit / PostEditMinIntervalSeconds — an edit due inside the interval is deferred to
+                                lastEdit + PostEditMinIntervalSeconds (TimeProvider-scheduled) and all changes meanwhile
+                                combine into that single deferred edit (coalesced); identical content → skip
+```
+
+- **Per-guild uniqueness** (FR-228, mirroring FR-42 for quotes): all four tables are keyed by `GuildId`, the announcement/board channels are columns of the per-guild `GuildSetting` row, the intake resolves the guild from the reacted-to message's channel, and every command reads/writes only the invoking guild's rows (`context.GuildId`) — nothing is visible, scoreable, or removable in another guild.
+- **Entities** (migration `AddReactionHighscores`, §3.4): `TrackedReactionEmoji` key `(GuildId, EmojiKey)` — the unicode emoji string, or the custom emoji's mention form `<:name:id>` (`ReactionEmojiKey`: the key doubles as the display form) · `ExcludedReactionMessage` key `(GuildId, MessageId)` · `ReactionScore` key `(GuildId, MessageId, EmojiKey, ReactorId)` with `ChannelId`, `AuthorId`, `TimestampUtc` — the announcement and the board need channel + author without re-fetching from Discord, so they ride on the row; rows of excluded messages are retained and suppressed at read · `ReactionHighscore` key `(GuildId, EmojiKey, MessageId)` with `PeakScore` + nullable `AnnouncementPostId` — the per-message peak that every display shows (never decreases; live counts are internal only); `AnnouncementPostId` is set on the message's first lead, so later new peaks edit that one post in place instead of reposting — never reposted or deleted (dethroned posts stay as the record of former leaders). `GuildSetting` gains nullable `ReactionHighscoreChannelId`, `ReactionHighscoreBoardChannelId`, `ReactionHighscoreBoardMessageId` (single upsert path). No message content is stored anywhere — ids, emoji key, timestamps only; the jump link (`https://discord.com/channels/<guildId>/<channelId>/<messageId>`) is computed at render time by `ReactionHighscoreBoard`, which also renders the announcement and board lines (author resolved via the seam, sent with `AllowedMentions.None`).
+- **Commands** (`Commands/ReactionHighscoreCommands/`, registered through the chain; guild-only, decline in DMs):
+
+| Command | Tier | Slash | Behavior |
+|---|---|---|---|
+| `reactionhighscores [emoji] [top N]` | 0 | no (community-facing) | On-demand board ranked by peak in the invoking channel (FR-222). |
+| `reactiontrack add <emoji>` / `remove <emoji>` / `list` / `clear` | 2 | yes | Tracked-emoji set; cap `MaxTrackedEmojisPerGuild`; emoji validation (FR-217/223). |
+| `reactionhighscoreignore <message-id|list|clear>` | 2 | yes | Excluded-message set; cap `MaxExcludedMessagesPerGuild`; suppression, not deletion (FR-220). |
+| `reactionhighscorechannel <#channel|off>` | 2 | yes | Announcement channel (FR-221/223). |
+| `reactionhighscoreboard <#channel|off>` | 2 | yes | Permanent-post channel (FR-224). |
+
+- **DI** — `ReactionHighscoresSettings` record parsed once from `ReactionHighscores:*` (the `LinkFixSettings` shape, §4); `IReactionHighscoreGateway` + `DiscordReactionHighscoreGateway` over the shared client; `ReactionHighscoreService` attached by `DiscordClient` (intake handlers + scoring/trigger/posting; fresh-scoped `IDatabaseContext` per event, the per-message pattern); `ReactionHighscoreBoardRefreshService` hosted, its job on a `PeriodicJobHost` (§3.8); deferred edits are scheduled via the injected `TimeProvider`. All types `internal`.
+- **Config** — the §4 row; compose `REACTIONHIGHSCORES_*` → `ReactionHighscores__*`; absent/invalid → defaults. The channels and the tracked/excluded sets are runtime state (the commands above), never configuration.
+- **Failure semantics** — intake and posting failures are logged (ids + outcome, never content) and swallowed: never thrown into the gateway, never watchdog failures, no hot retries; the next event or refresh re-attempts the post (FR-227). A deleted bot-maintained post (`UnknownMessage` on edit) is re-created once and the new id stored.
+
+Tests: `TestReactionHighscores.cs` per NFR-38 — fake gateway seam over InMemory + `FakeTimeProvider`: intake gating (untracked emoji, bot/self reactors, bot-authored messages, excluded messages, cache-miss fetch failure), add/remove scoring incl. distinct-reactor counting and the window cutoff, peak semantics (removals never lower it), the trigger boundaries (inaugural post, new leader gets its own single post, peak tie keeps the incumbent, same-message new peak edits in place — deferred past `PostEditMinInterval` and coalesced — never reposts, removal never posts/edits, channel off → no post), the five commands incl. caps/validation/DM declines/tiers, exclusion suppress and restore, on-demand and permanent board rendering ranked by peak, the permanent post lifecycle (created once on channel set, edited in place, identical content skipped, re-created once when deleted, untouched while off, timed safety-net re-create), config defaults, and no-content logging.
+
 ## 4. Configuration
 
 | Area | Keys (defaults) | Notes |
@@ -788,6 +856,8 @@ Tests: `BotTests/TestFuelUsageMonitor.cs` — the gate matrix (each status, the 
 | LLM chat participation **(planned)** (§3.21) | `Llm:Chat:*` — full tables in §3.21: `CheckIntervalMinutes` (15), the probabilities/boosts, activity window/burst, hard bounds, `ContextMessages` (5), `DefaultDailyReplyCap` (20) | Compose `.env`: `LLM_CHAT_*` mapped to `Llm__Chat__*`; absent/invalid → defaults. Per-guild opt-in/cap/keywords are runtime-only (`!llmreply`, `!llmreplycap`, `!llmkeywords`), not env. |
 | Link fix (§3.23) | `LinkFix:MaxLinksPerMessage` (5), `LinkFix:ChannelCooldownSeconds` (0 = disabled), `LinkFix:MaxMappings` (50), `LinkFix:RedditVideoProbe` (true), `LinkFix:VideoProbeTimeoutSeconds` (5), `LinkFix:VideoProbeCacheMinutes` (360), `LinkFix:SuppressOriginalEmbeds` (true) | Compose `.env`: `LINKFIX_MAX_LINKS_PER_MESSAGE`, `LINKFIX_CHANNEL_COOLDOWN_SECONDS`, `LINKFIX_MAX_MAPPINGS`, `LINKFIX_REDDIT_VIDEO_PROBE`, `LINKFIX_VIDEO_PROBE_TIMEOUT_SECONDS`, `LINKFIX_VIDEO_PROBE_CACHE_MINUTES`, `LINKFIX_SUPPRESS_ORIGINAL_EMBEDS` mapped to `LinkFix__*`; absent/invalid → defaults. The origin→mirror hosts are runtime state (`!linkfixmap`), never configuration. |
 | Fuel usage monitor **(planned)** (§3.24) | `FuelUsageMonitor:Enabled` (false), `FuelUsageMonitor:ListenUri` (`http://0.0.0.0:2526`), `FuelUsageMonitor:ListenPath` (`/fuel/upload`), `FuelUsageMonitor:UploadToken` (required when enabled), `FuelUsageMonitor:PathSecret` (empty), `FuelUsageMonitor:MaxUploadsPerMinute` (120), `FuelUsageMonitor:MaxQueryBytes` (8192), `FuelUsageMonitor:MaxBodyBytes` (8388608), `FuelUsageMonitor:QueueCapacity` (1000) | Compose `.env`: `FUELUSAGEMONITOR_ENABLED`, `FUELUSAGEMONITOR_LISTEN_URI`, `FUELUSAGEMONITOR_LISTEN_PATH`, `FUELUSAGEMONITOR_UPLOAD_TOKEN`, `FUELUSAGEMONITOR_PATH_SECRET`, `FUELUSAGEMONITOR_MAX_UPLOADS_PER_MINUTE`, `FUELUSAGEMONITOR_MAX_QUERY_BYTES`, `FUELUSAGEMONITOR_MAX_BODY_BYTES`, `FUELUSAGEMONITOR_QUEUE_CAPACITY` mapped to `FuelUsageMonitor__*`; absent/invalid → defaults. The token is a secret (NFR-3/NFR-4) and the only auth for a public endpoint, so the URL the phone app is given must be https. |
+
+| Reaction highscores (§3.25) | `ReactionHighscores:WindowDays` (0 = all-time), `MaxTrackedEmojisPerGuild` (20), `MaxExcludedMessagesPerGuild` (100), `TopCount` (10), `BoardTopCount` (5), `PostEditMinIntervalSeconds` (30), `BoardRefreshIntervalMinutes` (60) | Compose `.env`: `REACTIONHIGHSCORES_WINDOW_DAYS`, `REACTIONHIGHSCORES_MAX_TRACKED_EMOJIS_PER_GUILD`, `REACTIONHIGHSCORES_MAX_EXCLUDED_MESSAGES_PER_GUILD`, `REACTIONHIGHSCORES_TOP_COUNT`, `REACTIONHIGHSCORES_BOARD_TOP_COUNT`, `REACTIONHIGHSCORES_POST_EDIT_MIN_INTERVAL_SECONDS`, `REACTIONHIGHSCORES_BOARD_REFRESH_INTERVAL_MINUTES` mapped to `ReactionHighscores__*`; absent/invalid → defaults. The announcement/board channels and the tracked/excluded sets are runtime state (`!reactionhighscorechannel`, `!reactionhighscoreboard`, `!reactiontrack`, `!reactionhighscoreignore`), never configuration. |
 
 ## 5. Deployment
 
