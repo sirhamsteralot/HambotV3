@@ -174,23 +174,33 @@ namespace HambotV2
             builder.Services.AddSingleton<ILlmModelResolver, LlmModelResolver>();
             if (!string.IsNullOrWhiteSpace(llmSettings.ApiKey))
             {
-                // The client resolves the effective model per call, so a runtime !model override applies without a restart.
-                builder.Services.AddSingleton<ILlmClient>(serviceProvider =>
-                    new MistralLmClient(llmSettings.ApiKey, serviceProvider.GetRequiredService<ILlmModelResolver>()));
+                builder.Services.AddSingleton<ILlmClient>(_ => new MistralLmClient(llmSettings.ApiKey));
             }
             builder.Services.AddSingleton<ILlmUsageTracker, LlmUsageTracker>();
             // GetService (not GetRequiredService) for the client: without an API key ILlmClient is
             // unregistered and the gate activates with a null client, i.e. IsConfigured == false.
+            // The gate resolves the effective model per surface on every call, so a runtime !model
+            // override applies without a restart.
             builder.Services.AddSingleton<ILlmGate>(serviceProvider => new LlmGate(
                 serviceProvider.GetService<ILlmClient>(),
                 serviceProvider.GetRequiredService<ILlmUsageTracker>(),
                 llmSettings,
+                serviceProvider.GetRequiredService<ILlmModelResolver>(),
                 serviceProvider.GetRequiredService<ILogger<LlmGate>>()));
             builder.Services.AddSingleton<LlmPromptBuilder>();
             builder.Services.AddSingleton<IChatContextCollector, ChatContextCollector>();
             builder.Services.AddSingleton<PresenceUpdateService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<PresenceUpdateService>());
             builder.Services.AddSingleton<ILlmUpdateService>(serviceProvider => serviceProvider.GetRequiredService<PresenceUpdateService>());
+
+            // Chat participation (Phase B, §3.21): the hosted service holds the in-memory state
+            // (activity counters, per-guild bounds, run locks), subscribes MessageReceived via its own
+            // Attach() (called by DiscordClient beside the pagination attach), and runs its periodic
+            // trigger on the shared PeriodicJobHost. Inactive without an Llm:ApiKey.
+            builder.Services.AddSingleton<IChatParticipationGateway>(serviceProvider =>
+                new DiscordChatParticipationGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
+            builder.Services.AddSingleton<ChatParticipationService>();
+            builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<ChatParticipationService>());
 
             // MCP endpoint: the operator-agent tool surface, opt-in via Mcp:Enabled +
             // Mcp:ApiKey. The narrow Discord seam keeps the tools unit-testable without a

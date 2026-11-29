@@ -4,12 +4,15 @@ using HambotV2.Llm;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// Registers the eight LLM commands (FR-168): the bot-owner controls — <c>llmstatus</c>,
+    /// Registers the fourteen LLM commands: the bot-owner controls — <c>llmstatus</c>,
     /// <c>llmswitch</c>, <c>llmupdate</c>, <c>llminterval</c> — and the admin-tier settings —
-    /// <c>model</c>, <c>persona</c>, <c>llmchat</c>, <c>llmchannels</c>. Each declares its own
-    /// default tier, so the pipeline enforces them directly. All are registered even without
-    /// an <c>Llm:ApiKey</c>: the gate-dependent ones then report "not configured" while
-    /// <c>persona</c>/<c>llmchat</c>/<c>llmchannels</c> still work.
+    /// <c>model</c>, <c>persona</c>, <c>llmcontext</c>, <c>llmchannels</c>, plus the participation
+    /// commands <c>llmreply</c>, <c>llmreplycap</c>, <c>llmkeywords</c>, <c>llmkeywordadd</c>,
+    /// <c>llmkeywordremove</c>, and the server-owner-tier <c>llmparticipation</c>. Each
+    /// declares its own default tier, so the pipeline enforces them directly. All are registered
+    /// even without an <c>Llm:ApiKey</c>: the gate-dependent ones then report "not configured"
+    /// while <c>persona</c>/<c>llmcontext</c>/<c>llmchannels</c>/<c>llmreply</c>/<c>llmreplycap</c>/<c>llmkeywords</c>/<c>llmkeywordadd</c>/<c>llmkeywordremove</c>/<c>llmparticipation</c>
+    /// still work.
     /// </summary>
     internal static class RegisterLlmCommands
     {
@@ -21,8 +24,14 @@ namespace HambotV2.Commands.LlmCommands
             commandService.RegisterCommand("llminterval", new LlmIntervalCommand(runtimeOptions));
             commandService.RegisterCommand("model", new ModelCommand(llmGate, llmSettings));
             commandService.RegisterCommand("persona", new PersonaCommand(llmSettings));
-            commandService.RegisterCommand("llmchat", new LlmChatCommand());
+            commandService.RegisterCommand("llmcontext", new LlmContextCommand());
             commandService.RegisterCommand("llmchannels", new LlmChannelsCommand(guildChannels));
+            commandService.RegisterCommand("llmreply", new LlmReplyCommand());
+            commandService.RegisterCommand("llmreplycap", new LlmReplyCapCommand(llmSettings));
+            commandService.RegisterCommand("llmkeywords", new LlmKeywordsCommand());
+            commandService.RegisterCommand("llmkeywordadd", new LlmKeywordAddCommand());
+            commandService.RegisterCommand("llmkeywordremove", new LlmKeywordRemoveCommand());
+            commandService.RegisterCommand("llmparticipation", new LlmParticipationCommand(llmSettings));
         }
     }
 }

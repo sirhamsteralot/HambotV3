@@ -7,7 +7,7 @@ namespace HambotV2.Llm
     /// <summary>
     /// The opt-in LLM loop: on each job's interval tick it builds the prompt (persona resolved per the
     /// chain in <see cref="LlmPersona"/>, chat context from every guild that opted in via
-    /// <c>!llmchat on</c>), calls the model through
+    /// <c>!llmcontext on</c>), calls the model through
     /// the gate, validates the output per surface, and applies it via the presence service. Presence
     /// and bio run on their own cadences (<c>Llm:PresenceUpdates:IntervalMinutes</c> /
     /// <c>Llm:BioUpdates:IntervalMinutes</c>); <see cref="UpdateAsync"/> triggers a surface manually
@@ -173,8 +173,7 @@ namespace HambotV2.Llm
                 : null;
 
             var input = new LlmPromptInput(persona, _botName, BotVersion.Current, _timeProvider.GetUtcNow(), chat, surface);
-            string feature = surface == LlmSurface.Presence ? "presence" : "bio";
-            LlmResponse? response = await _gate.ChatAsync(feature, _promptBuilder.Build(input), cancellationToken);
+            LlmResponse? response = await _gate.ChatAsync(surface, _promptBuilder.Build(input), cancellationToken);
             if (response is null)
                 return _gate.KillSwitchActive || _gate.BudgetExhausted ? LlmUpdateOutcome.Blocked : LlmUpdateOutcome.Failed;
 

@@ -65,6 +65,22 @@ services:
       Llm__ChatContext__MaxAgeHours: ${LLM_CHAT_CONTEXT_MAX_AGE_HOURS:-}
       Llm__BioUpdates__Enabled: ${LLM_BIO_UPDATES_ENABLED:-}
       Llm__BioUpdates__IntervalMinutes: ${LLM_BIO_INTERVAL_MINUTES:-}
+      Llm__Chat__CheckIntervalMinutes: ${LLM_CHAT_CHECK_INTERVAL_MINUTES:-}
+      Llm__Chat__MentionProbability: ${LLM_CHAT_MENTION_PROBABILITY:-}
+      Llm__Chat__KeywordProbability: ${LLM_CHAT_KEYWORD_PROBABILITY:-}
+      Llm__Chat__PeriodicProbability: ${LLM_CHAT_PERIODIC_PROBABILITY:-}
+      Llm__Chat__MaxProbability: ${LLM_CHAT_MAX_PROBABILITY:-}
+      Llm__Chat__QuestionBoost: ${LLM_CHAT_QUESTION_BOOST:-}
+      Llm__Chat__AuthorRotationMinutes: ${LLM_CHAT_AUTHOR_ROTATION_MINUTES:-}
+      Llm__Chat__AuthorRotationFactor: ${LLM_CHAT_AUTHOR_ROTATION_FACTOR:-}
+      Llm__Chat__ActivityWindowMinutes: ${LLM_CHAT_ACTIVITY_WINDOW_MINUTES:-}
+      Llm__Chat__BurstMessages: ${LLM_CHAT_BURST_MESSAGES:-}
+      Llm__Chat__BurstWindowMinutes: ${LLM_CHAT_BURST_WINDOW_MINUTES:-}
+      Llm__Chat__MinMessagesBetweenReplies: ${LLM_CHAT_MIN_MESSAGES_BETWEEN_REPLIES:-}
+      Llm__Chat__MinMinutesBetweenReplies: ${LLM_CHAT_MIN_MINUTES_BETWEEN_REPLIES:-}
+      Llm__Chat__ChannelCooldownMinutes: ${LLM_CHAT_CHANNEL_COOLDOWN_MINUTES:-}
+      Llm__Chat__ContextMessages: ${LLM_CHAT_CONTEXT_MESSAGES:-}
+      Llm__Chat__DefaultDailyReplyCap: ${LLM_CHAT_DEFAULT_DAILY_REPLY_CAP:-}
       Llm__DailyRequestBudget: ${LLM_DAILY_REQUEST_BUDGET:-}
       LinkFix__MaxLinksPerMessage: ${LINKFIX_MAX_LINKS_PER_MESSAGE:-}
       LinkFix__ChannelCooldownSeconds: ${LINKFIX_CHANNEL_COOLDOWN_SECONDS:-}

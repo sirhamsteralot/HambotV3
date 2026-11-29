@@ -24,6 +24,10 @@ namespace HambotV2.Connections
 
         public DbSet<GuildLlmChannel> GuildLlmChannels { get; set; }
 
+        public DbSet<GuildLlmKeyword> GuildLlmKeywords { get; set; }
+
+        public DbSet<GuildLlmChatSetting> GuildLlmChatSettings { get; set; }
+
         public DbSet<LinkFixMapping> LinkFixMappings { get; set; }
 
         public DbSet<TrackedReactionEmoji> TrackedReactionEmojis { get; set; }
@@ -51,6 +55,11 @@ namespace HambotV2.Connections
             modelBuilder.Entity<BotSetting>().HasKey(setting => setting.Key);
             modelBuilder.Entity<BotBan>().HasKey(ban => new { ban.GuildId, ban.DiscordId });
             modelBuilder.Entity<GuildLlmChannel>().HasKey(row => new { row.GuildId, row.ChannelId });
+            modelBuilder.Entity<GuildLlmKeyword>().HasKey(row => new { row.GuildId, row.Keyword });
+            modelBuilder.Entity<GuildLlmKeyword>().Property(row => row.Keyword).HasMaxLength(GuildLlmKeyword.MaxKeywordLength);
+            modelBuilder.Entity<GuildLlmChatSetting>().HasKey(row => new { row.GuildId, row.Key });
+            modelBuilder.Entity<GuildLlmChatSetting>().Property(row => row.Key).HasMaxLength(GuildLlmChatSetting.MaxKeyLength);
+            modelBuilder.Entity<GuildLlmChatSetting>().Property(row => row.Value).HasMaxLength(GuildLlmChatSetting.MaxValueLength);
             modelBuilder.Entity<LinkFixMapping>().HasKey(mapping => mapping.OriginHost);
             modelBuilder.Entity<TrackedReactionEmoji>().HasKey(row => new { row.GuildId, row.EmojiKey });
             modelBuilder.Entity<TrackedReactionEmojiAlias>().HasKey(row => new { row.GuildId, row.AliasKey });
@@ -110,6 +119,12 @@ namespace HambotV2.Connections
 
             /// <summary>Opt-in: this guild gets link reposts with fixed-embed mirror links; false = no message is scanned.</summary>
             public bool LinkFixEnabled { get; set; }
+
+            /// <summary>Opt-in: this guild gets occasional LLM participation replies in its allowlisted channels; false = never triggers, reads chat for, or posts.</summary>
+            public bool LlmReplyEnabled { get; set; }
+
+            /// <summary>Per-guild daily participation reply cap; null = the configured <c>Llm:Chat:DefaultDailyReplyCap</c>; 0 = unlimited.</summary>
+            public int? LlmReplyDailyCap { get; set; }
 
             /// <summary>The channel new reaction highscores are announced in; null = no announcements.</summary>
             public ulong? ReactionHighscoreChannelId { get; set; }
@@ -244,6 +259,41 @@ namespace HambotV2.Connections
             public ulong GuildId { get; set; }
 
             public ulong ChannelId { get; set; }
+        }
+
+        /// <summary>
+        /// One keyword of a guild's LLM participation keyword trigger, scoped per guild: stored
+        /// lowercase and matched case-insensitively as a whole word. The key carries the keyword,
+        /// so an already-configured keyword cannot be added twice.
+        /// </summary>
+        public class GuildLlmKeyword
+        {
+            public const int MaxKeywordLength = 100;
+
+            public ulong GuildId { get; set; }
+
+            /// <summary>The keyword, lowercase, non-empty, at most 100 characters.</summary>
+            public string Keyword { get; set; } = string.Empty;
+        }
+
+        /// <summary>
+        /// One per-guild override of an <c>Llm:Chat:*</c> participation knob: the key is the knob
+        /// name (lowercase), the value the invariant-culture number — validated against the knob's
+        /// range when written. The key carries the knob, so one override per knob per guild; a row
+        /// absent means the configured default applies.
+        /// </summary>
+        public class GuildLlmChatSetting
+        {
+            public const int MaxKeyLength = 64;
+            public const int MaxValueLength = 32;
+
+            public ulong GuildId { get; set; }
+
+            /// <summary>The knob name, lowercase, at most 64 characters.</summary>
+            public string Key { get; set; } = string.Empty;
+
+            /// <summary>The override value as an invariant-culture number, at most 32 characters.</summary>
+            public string Value { get; set; } = string.Empty;
         }
 
         /// <summary>
