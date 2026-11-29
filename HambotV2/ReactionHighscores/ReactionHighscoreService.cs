@@ -11,8 +11,8 @@ namespace HambotV2.ReactionHighscores
     /// <summary>
     /// The reaction-highscore intake and poster (design §3.25): attached to the shared gateway client like
     /// the link-repost listener, no loop of its own — the permanent board post is updated event-driven.
-    /// Scoring: per (guild, tracked emoji) a message's live score is the distinct
-    /// non-bot, non-author reactors (all-time); its <b>peak</b> — the maximum live score ever — is what every
+    /// Scoring: per (guild, tracked emoji group) a message's live score is reconciled from Discord on every event —
+    /// the current distinct non-bot, non-author reactors over the group's emoji keys (all-time); its <b>peak</b> — the maximum live score ever — is what every
     /// display shows and never decreases. A new highscore (peak strictly above the incumbent leader's peak)
     /// gets one announcement post per (guild, emoji, message), edited in place on later peaks, never reposted.
     /// All bot-maintained posts share one edit throttle: at most one edit per <c>PostEditMinInterval</c>,
@@ -135,11 +135,36 @@ namespace HambotV2.ReactionHighscores
             if (reaction.ReactorIsBot || reaction.ReactorId == reaction.AuthorId)
                 return;
 
-            // One row per actual reaction, stored under the raw (possibly alias) emoji key.
-            var scoreRow = await database.ReactionScores.FindAsync([reaction.GuildId, reaction.MessageId, rawKey, reaction.ReactorId], cancellationToken);
-            if (reaction.Added)
+            List<string> aliasKeys = await database.TrackedReactionEmojiAliases
+                .Where(row => row.GuildId == reaction.GuildId && row.GroupKey == canonicalKey)
+                .Select(row => row.AliasKey)
+                .ToListAsync(cancellationToken);
+            List<string> groupKeys = new(aliasKeys) { canonicalKey };
+            string displayEmoji = ResolveDisplayEmoji(reaction.GuildId, canonicalKey, aliasKeys);
+
+            // Reconcile on every event: read the reactions as they stand right now (one bounded paged REST read per
+            // emoji of the group) and replace this (message, group)'s rows with them. Events missed while the bot
+            // was offline or before the feature existed self-heal, and the live score is the true current count of
+            // valid (human, non-author) reactors — one row per reactor per raw emoji key.
+            var currentByKey = new Dictionary<string, HashSet<ulong>>();
+            foreach (string key in groupKeys)
             {
-                if (scoreRow is null)
+                IReadOnlyList<ulong> reactorIds = await _gateway.GetHumanReactorIdsAsync(reaction.ChannelId, reaction.MessageId, key, cancellationToken);
+                currentByKey[key] = reactorIds.Where(id => id != reaction.AuthorId).ToHashSet();
+            }
+            HashSet<(string Key, ulong ReactorId)> current = currentByKey.SelectMany(kv => kv.Value.Select(id => (kv.Key, id))).ToHashSet();
+
+            List<DatabaseContext.ReactionScore> existing = await database.ReactionScores
+                .Where(row => row.GuildId == reaction.GuildId && row.MessageId == reaction.MessageId && groupKeys.Contains(row.EmojiKey))
+                .ToListAsync(cancellationToken);
+            foreach (DatabaseContext.ReactionScore row in existing)
+            {
+                if (!current.Contains((row.EmojiKey, row.ReactorId)))
+                    database.ReactionScores.Remove(row);
+            }
+            foreach ((string key, ulong reactorId) in current)
+            {
+                if (existing.All(row => row.EmojiKey != key || row.ReactorId != reactorId))
                 {
                     database.ReactionScores.Add(new DatabaseContext.ReactionScore
                     {
@@ -147,24 +172,15 @@ namespace HambotV2.ReactionHighscores
                         ChannelId = reaction.ChannelId,
                         MessageId = reaction.MessageId,
                         AuthorId = reaction.AuthorId,
-                        EmojiKey = rawKey,
-                        ReactorId = reaction.ReactorId
+                        EmojiKey = key,
+                        ReactorId = reactorId
                     });
                 }
-            }
-            else if (scoreRow is not null)
-            {
-                database.ReactionScores.Remove(scoreRow);
             }
             await database.SaveChangesAsync(cancellationToken);
 
             // Live score (all-time): distinct reactors over the whole group — canonical key plus its aliases.
             // Removing one of a reactor's group emojis keeps the vote while another of the group remains.
-            List<string> groupKeys = await database.TrackedReactionEmojiAliases
-                .Where(row => row.GuildId == reaction.GuildId && row.GroupKey == canonicalKey)
-                .Select(row => row.AliasKey)
-                .ToListAsync(cancellationToken);
-            groupKeys.Add(canonicalKey);
             int liveScore = await database.ReactionScores
                 .Where(row => row.GuildId == reaction.GuildId && row.MessageId == reaction.MessageId && groupKeys.Contains(row.EmojiKey))
                 .Select(row => row.ReactorId)
@@ -186,8 +202,9 @@ namespace HambotV2.ReactionHighscores
                 database.ReactionHighscores.Add(highscore);
             }
 
-            // The peak rises on adds only; removals lower the internal live score, never the peak.
-            bool peakRose = reaction.Added && liveScore > highscore.PeakScore;
+            // The peak is the maximum valid count ever observed; if the reconciled current count is higher,
+            // that is a new highscore. Removals lower the live score, never the peak.
+            bool peakRose = liveScore > highscore.PeakScore;
             if (peakRose)
                 highscore.PeakScore = liveScore;
 
@@ -207,7 +224,7 @@ namespace HambotV2.ReactionHighscores
             {
                 // One post per topscore message: a new peak edits the existing post in place, never reposts.
                 string content = ReactionHighscoreBoard.RenderAnnouncement(
-                    canonicalKey, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
+                    displayEmoji, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
                     AuthorName(highscore.AuthorId));
                 SchedulePostEdit(AnnouncementKey(reaction.GuildId, canonicalKey, reaction.MessageId), announcementChannelId, existingPostId, content,
                     newPostId => StoreAnnouncementPostIdAsync(reaction.GuildId, canonicalKey, reaction.MessageId, newPostId));
@@ -216,7 +233,7 @@ namespace HambotV2.ReactionHighscores
             {
                 // First lead of this message: create its one announcement post.
                 string content = ReactionHighscoreBoard.RenderAnnouncement(
-                    canonicalKey, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
+                    displayEmoji, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
                     AuthorName(highscore.AuthorId));
                 ulong? newPostId = await SendToChannelAsync(channelId, content, cancellationToken);
                 if (newPostId is not null)
@@ -289,6 +306,13 @@ namespace HambotV2.ReactionHighscores
 
             int topCount = topCountOverride ?? _settings.BoardTopCount;
 
+            List<DatabaseContext.TrackedReactionEmojiAlias> aliasRows = await database.TrackedReactionEmojiAliases
+                .Where(row => row.GuildId == guildId)
+                .ToListAsync(cancellationToken);
+            var groups = tracked.Select(canonical =>
+                (Canonical: canonical, Display: ResolveDisplayEmoji(guildId, canonical, aliasRows.Where(row => row.GroupKey == canonical).Select(row => row.AliasKey))))
+                .ToList();
+
             var entriesByEmoji = new Dictionary<string, IReadOnlyList<BoardEntry>>();
             foreach (string emojiKey in tracked)
             {
@@ -305,8 +329,28 @@ namespace HambotV2.ReactionHighscores
                     .ToList();
             }
 
-            return ReactionHighscoreBoard.RenderBoard(guildId, tracked, entriesByEmoji, AuthorName, topCount);
+            return ReactionHighscoreBoard.RenderBoard(guildId, groups, entriesByEmoji, AuthorName, topCount);
         }
+
+        /// <summary>
+        /// Picks the group's display emoji for a post in <paramref name="guildId"/>: the canonical key when it renders
+        /// there (a unicode emoji, or a custom emoji of that guild), otherwise the first alias that does — so a foreign
+        /// custom emoji never degrades to a plaintext <c>:name:</c> when a usable emoji exists in the group.
+        /// </summary>
+        private string ResolveDisplayEmoji(ulong guildId, string canonicalKey, IEnumerable<string> aliasKeys)
+        {
+            if (RendersInGuild(guildId, canonicalKey))
+                return canonicalKey;
+            foreach (string alias in aliasKeys)
+            {
+                if (RendersInGuild(guildId, alias))
+                    return alias;
+            }
+            return canonicalKey;
+        }
+
+        private bool RendersInGuild(ulong guildId, string key) =>
+            !ReactionEmojiKey.IsCustomEmojiMention(key) || _gateway.IsGuildEmoji(guildId, ReactionEmojiKey.CustomEmojiId(key));
 
         /// <summary>Maps an emoji key to its group's canonical tracked key — aliases resolve, canonical and unknown keys pass through.</summary>
         private static async Task<string> ResolveGroupKeyAsync(IDatabaseContext database, ulong guildId, string emojiKey, CancellationToken cancellationToken)

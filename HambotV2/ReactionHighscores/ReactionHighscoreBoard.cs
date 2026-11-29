@@ -18,12 +18,12 @@ namespace HambotV2.ReactionHighscores
         public static string RenderAnnouncement(string emojiDisplay, int peak, ulong guildId, ulong channelId, ulong messageId, string authorName) =>
             $"{emojiDisplay} New highscore: **{peak}** — {JumpLink(guildId, channelId, messageId)} by {authorName}";
 
-        /// <summary>One board section per tracked emoji: the top entries by peak, ranked.</summary>
-        public static string RenderBoard(ulong guildId, IReadOnlyList<string> trackedEmojiDisplays, IReadOnlyDictionary<string, IReadOnlyList<BoardEntry>> entriesByEmoji, Func<ulong, string> authorName, int topCount) =>
-            string.Join("\n", trackedEmojiDisplays.Select(emoji =>
+        /// <summary>One board section per tracked emoji group: the top entries by peak, ranked. The display emoji is the group's canonical key when it renders in the posting guild, else the best alias.</summary>
+        public static string RenderBoard(ulong guildId, IReadOnlyList<(string Canonical, string Display)> groups, IReadOnlyDictionary<string, IReadOnlyList<BoardEntry>> entriesByEmoji, Func<ulong, string> authorName, int topCount) =>
+            string.Join("\n", groups.Select(group =>
             {
-                string header = $"**{emoji} highscores**";
-                IReadOnlyList<BoardEntry> entries = entriesByEmoji.TryGetValue(emoji, out IReadOnlyList<BoardEntry>? list) ? list : [];
+                string header = $"**{group.Display} highscores**";
+                IReadOnlyList<BoardEntry> entries = entriesByEmoji.TryGetValue(group.Canonical, out IReadOnlyList<BoardEntry>? list) ? list : [];
                 if (entries.Count == 0)
                     return $"{header}\nNo scores yet.";
 

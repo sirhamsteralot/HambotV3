@@ -86,7 +86,9 @@ namespace BotTests
             public Dictionary<ulong, FakeChannel> Channels { get; } = new();
             public Dictionary<ulong, string> UserNames { get; } = new();
             public HashSet<ulong> BotUsers { get; } = new();
+            public HashSet<(ulong Guild, ulong Emoji)> GuildEmojis { get; } = new();
             public Dictionary<(ulong Channel, ulong Message), ReactionMessageSnapshot?> FetchResults { get; } = new();
+            public Dictionary<(ulong Channel, ulong Message, string Emoji), List<ulong>> ReactionUsers { get; } = new();
 
             public FakeChannel AddChannel(ulong id)
             {
@@ -105,6 +107,13 @@ namespace BotTests
 
             public Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default) =>
                 Task.FromResult(BotUsers.Contains(userId));
+
+            public bool IsGuildEmoji(ulong guildId, ulong emojiId) => GuildEmojis.Contains((guildId, emojiId));
+
+            public Task<IReadOnlyList<ulong>> GetHumanReactorIdsAsync(ulong channelId, ulong messageId, string emojiKey, CancellationToken cancellationToken = default) =>
+                Task.FromResult<IReadOnlyList<ulong>>(ReactionUsers.TryGetValue((channelId, messageId, emojiKey), out List<ulong>? ids)
+                    ? ids.Where(id => !BotUsers.Contains(id)).ToList()
+                    : []);
         }
 
         private sealed class RecordingLogger<T> : ILogger<T>
@@ -162,11 +171,22 @@ namespace BotTests
                 Gateway.FetchResults[(channelId, messageId)] = new ReactionMessageSnapshot(guildId, channelId, messageId, authorId);
             }
 
-            public ReactionEvent Add(ulong messageId = MessageId, string emoji = Emoji, ulong reactor = 60, bool reactorBot = false, ulong authorId = AuthorId, ulong channelId = ChannelId, ulong guildId = GuildId) =>
-                new(guildId, channelId, messageId, authorId, emoji, reactor, reactorBot, true);
+            // The helpers keep the fake's reactor list in sync, the way Discord's message state would.
+            public ReactionEvent Add(ulong messageId = MessageId, string emoji = Emoji, ulong reactor = 60, bool reactorBot = false, ulong authorId = AuthorId, ulong channelId = ChannelId, ulong guildId = GuildId)
+            {
+                if (!Gateway.ReactionUsers.TryGetValue((channelId, messageId, emoji), out List<ulong>? list))
+                    Gateway.ReactionUsers[(channelId, messageId, emoji)] = list = [];
+                if (!list.Contains(reactor))
+                    list.Add(reactor);
+                return new(guildId, channelId, messageId, authorId, emoji, reactor, reactorBot, true);
+            }
 
-            public ReactionEvent Remove(ulong messageId = MessageId, string emoji = Emoji, ulong reactor = 60, ulong channelId = ChannelId, ulong guildId = GuildId) =>
-                new(guildId, channelId, messageId, AuthorId, emoji, reactor, false, false);
+            public ReactionEvent Remove(ulong messageId = MessageId, string emoji = Emoji, ulong reactor = 60, ulong channelId = ChannelId, ulong guildId = GuildId)
+            {
+                if (Gateway.ReactionUsers.TryGetValue((channelId, messageId, emoji), out List<ulong>? list))
+                    list.Remove(reactor);
+                return new(guildId, channelId, messageId, AuthorId, emoji, reactor, false, false);
+            }
         }
 
         private static IServiceScopeFactory ScopeFactoryFor(DatabaseContext database)
@@ -775,6 +795,95 @@ namespace BotTests
         }
 
         [TestMethod]
+        public async Task EveryEvent_ReconcilesCurrentValidReactions_AsPeak()
+        {
+            var h = new Harness();
+            h.Track();
+            var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
+            h.SetChannels(boardChannel: null);
+            h.Gateway.BotUsers.Add(99);
+            // The message already had these reactions (feature added later / bot was offline); 62 reacts now.
+            h.Gateway.ReactionUsers[(ChannelId, MessageId, Emoji)] = [60, 61, AuthorId, 99, 62];
+
+            await h.Service.HandleReactionAsync(h.Add(reactor: 62));
+
+            Assert.AreEqual(3, h.Database.ReactionScores.Count(), "60, 61 and 62 — not the author, not the bot.");
+            Assert.AreEqual(3, Peak(h), "The current total becomes the peak.");
+            StringAssert.Contains(announcement.Sends[0].Content, "**3**");
+        }
+
+        [TestMethod]
+        public async Task MissedEvents_SelfHealOnTheNextEvent()
+        {
+            var h = new Harness();
+            h.Track();
+            h.SetChannels(announcementChannel: null, boardChannel: null);
+            // 60 and 61 reacted while the bot was offline (no events seen); only 62's add arrives now.
+            h.Gateway.ReactionUsers[(ChannelId, MessageId, Emoji)] = [60, 61, 62];
+
+            await h.Service.HandleReactionAsync(h.Add(reactor: 62));
+
+            Assert.AreEqual(3, h.Database.ReactionScores.Count());
+            Assert.AreEqual(3, Peak(h), "The missed reactions are picked up from the current count.");
+        }
+
+        [TestMethod]
+        public async Task RemovalEvent_ReconcilesToo_AndNeverLowersPeak()
+        {
+            var h = new Harness();
+            h.Track();
+            h.SetChannels(announcementChannel: null, boardChannel: null);
+            h.Gateway.ReactionUsers[(ChannelId, MessageId, Emoji)] = [60, 61];
+
+            await h.Service.HandleReactionAsync(h.Add(reactor: 60));
+            await h.Service.HandleReactionAsync(h.Add(reactor: 61));
+            Assert.AreEqual(2, Peak(h));
+
+            await h.Service.HandleReactionAsync(h.Remove(reactor: 61)); // Discord's list is now just [60]
+
+            Assert.AreEqual(1, h.Database.ReactionScores.Count());
+            Assert.AreEqual(2, Peak(h), "The removal lowers the live score, never the peak.");
+        }
+
+        [TestMethod]
+        public async Task DisplayEmoji_PrefersOneThatRendersInThePostingGuild()
+        {
+            const string Foreign = "<:kekw:111111111111111111>";   // canonical, not an emoji of this guild
+            const string Local = "<:kekw:222222222222222222>";     // alias, an emoji of this guild
+
+            var h = new Harness();
+            h.Track(Foreign);
+            h.Group(Local, Foreign);
+            h.Gateway.GuildEmojis.Add((GuildId, 222222222222222222UL));
+            var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
+            h.SetChannels(boardChannel: null);
+
+            await h.Service.HandleReactionAsync(h.Add(emoji: Foreign, reactor: 60));
+
+            StringAssert.Contains(announcement.Sends[0].Content, Local);
+            Assert.IsFalse(announcement.Sends[0].Content.Contains(Foreign, StringComparison.Ordinal), "The foreign emoji must not degrade to plaintext when a local alias exists.");
+            string board = await h.Service.RenderOnDemandBoardAsync(GuildId, null, 10);
+            StringAssert.Contains(board, $"**{Local} highscores**");
+
+            // Canonical renders in the guild → it stays the display, alias not needed.
+            var h2 = new Harness();
+            h2.Track(Local);
+            h2.Group(Foreign, Local);
+            h2.Gateway.GuildEmojis.Add((GuildId, 222222222222222222UL));
+            await h2.Service.HandleReactionAsync(h2.Add(emoji: Local, reactor: 60));
+            string board2 = await h2.Service.RenderOnDemandBoardAsync(GuildId, null, 10);
+            StringAssert.Contains(board2, $"**{Local} highscores**");
+
+            // Unicode canonical always renders as-is.
+            var h3 = new Harness();
+            h3.Track();
+            h3.Group(Foreign, Emoji);
+            await h3.Service.HandleReactionAsync(h3.Add(reactor: 60));
+            string board3 = await h3.Service.RenderOnDemandBoardAsync(GuildId, null, 10);
+            StringAssert.Contains(board3, $"**{Emoji} highscores**");
+        }
+
+        [TestMethod]
         public async Task GroupedAlias_ReactionsScoreOnCanonicalEmoji()
         {
             var h = new Harness();
@@ -839,9 +948,10 @@ namespace BotTests
             await command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscoreignore clear", 60, 999, sent).Object, context);
             Assert.AreEqual(0, h.Database.ExcludedReactionMessages.Count());
 
-            // Un-excluded: the retained rows count again.
+            // Un-excluded: the next event reconciles against Discord's current count — 60, 61 (reacted while
+            // excluded) and 62 are all valid reactors now, so the peak catches up to the true total.
             await h.Service.HandleReactionAsync(h.Add(messageId: 100, reactor: 62));
-            Assert.AreEqual(2, Peak(h, messageId: 100));
+            Assert.AreEqual(3, Peak(h, messageId: 100));
         }
 
         [TestMethod]

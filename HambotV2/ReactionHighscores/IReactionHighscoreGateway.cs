@@ -36,6 +36,16 @@ namespace HambotV2.ReactionHighscores
         /// <summary>Whether the user is a bot (cache first, one bounded REST fetch on a miss) — bot reactors never score.</summary>
         Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default);
 
+        /// <summary>True when the custom emoji id exists in the guild — used to pick a display emoji that actually renders there.</summary>
+        bool IsGuildEmoji(ulong guildId, ulong emojiId);
+
+        /// <summary>
+        /// The current human (non-bot, non-webhook) reactor ids of one emoji on a message, via bounded paged REST reads
+        /// (cache first for the message). Empty when the message is gone or the fetch fails — used to backfill the
+        /// score rows of messages that predate the feature or were reacted to while the bot was offline.
+        /// </summary>
+        Task<IReadOnlyList<ulong>> GetHumanReactorIdsAsync(ulong channelId, ulong messageId, string emojiKey, CancellationToken cancellationToken = default);
+
     }
 
     /// <summary>The production seam over the shared gateway client.</summary>
@@ -95,5 +105,53 @@ namespace HambotV2.ReactionHighscores
             return user.IsBot || user.IsWebhook;
         }
 
+        public bool IsGuildEmoji(ulong guildId, ulong emojiId) =>
+            _client.GetGuild(guildId)?.Emotes.Any(emote => emote.Id == emojiId) == true;
+
+        public async Task<IReadOnlyList<ulong>> GetHumanReactorIdsAsync(ulong channelId, ulong messageId, string emojiKey, CancellationToken cancellationToken = default)
+        {
+            if (_client.GetChannel(channelId) is not IMessageChannel channel)
+                return [];
+
+            IMessage? message = channel is SocketTextChannel textChannel ? textChannel.GetCachedMessage(messageId) : null;
+            if (message is null)
+            {
+                try
+                {
+                    message = await channel.GetMessageAsync(messageId, CacheMode.AllowDownload, new RequestOptions { CancelToken = cancellationToken, Timeout = 10000 });
+                }
+                catch
+                {
+                    return [];
+                }
+            }
+            if (message is not IUserMessage userMessage)
+                return [];
+
+            // Bounded: at most 10 pages of 100 reactors per emoji; a failed page read keeps what was fetched.
+            var ids = new List<ulong>();
+            IEmote emote = ReactionEmojiKey.ToEmote(emojiKey);
+            int pages = 0;
+            try
+            {
+                await foreach (IReadOnlyCollection<IUser> page in userMessage
+                    .GetReactionUsersAsync(emote, 100, new RequestOptions { CancelToken = cancellationToken, Timeout = 10000 })
+                    .WithCancellation(cancellationToken))
+                {
+                    foreach (IUser user in page)
+                    {
+                        if (!user.IsBot && !user.IsWebhook)
+                            ids.Add(user.Id);
+                    }
+                    if (page.Count < 100 || ++pages >= 10)
+                        break;
+                }
+            }
+            catch
+            {
+                // partial result is still a valid lower bound of the current count
+            }
+            return ids;
+        }
     }
 }

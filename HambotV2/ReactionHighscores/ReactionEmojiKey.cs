@@ -19,6 +19,15 @@ namespace HambotV2.ReactionHighscores
         /// </summary>
         public static string FromEmote(IEmote emote) => emote is Emote custom ? custom.ToString() : emote.Name;
 
+        /// <summary>Whether the key is a custom-emoji mention form (<c>&lt;:name:id&gt;</c>) rather than a unicode emoji.</summary>
+        public static bool IsCustomEmojiMention(string key) => key.StartsWith('<');
+
+        /// <summary>The emote for a key: parsed from the mention form for custom emojis, an <see cref="Emoji"/> otherwise.</summary>
+        public static IEmote ToEmote(string key) => IsCustomEmojiMention(key) ? Emote.Parse(key) : new Emoji(key);
+
+        /// <summary>The emoji id of a custom-emoji mention key.</summary>
+        public static ulong CustomEmojiId(string key) => ulong.Parse(key.Split(':')[2].TrimEnd('>'));
+
         /// <summary>
         /// Parses a <c>!reactiontrack</c> token into a key: a custom-emoji mention is kept verbatim (it may belong
         /// to another server — nitro users can use those), anything else must be a unicode emoji.
