@@ -2,6 +2,14 @@
 
 A Discord chat bot built on .NET 10 with [Discord.Net](https://github.com/DiscordNet/Discord.Net), EF Core 10 / Npgsql (PostgreSQL), and the .NET generic host.
 
+## What it does
+
+- **Community** — [quotes, custom text responses, reminders](#commands), quote-of-the-day, [emoji reaction highscores](#emoji-reaction-highscores).
+- **Moderation** — per-guild bot bans and [tiered permissions](#commands) (0 everyone → 4 bot owner), per-guild command prefix and cooldowns.
+- **[Link reposts](#link-reposts-opt-in)** — automatic fixed-embed mirrors for X/Twitter and Reddit links, opt-in per server.
+- **[LLM features](#llm-features-opt-in)** (opt-in) — automatic presence/bio updates in a configurable persona, with a daily budget and a kill switch.
+- **Ops** — [health, watchdog & notifications](#health-watchdog--notifications), [backups](#backups) with restore tests, an [MCP endpoint](#mcp-endpoint-agent-api) for agent operators, optional [slash commands](#slash-commands).
+
 ## Quick start (Docker Compose)
 
 ```bash
@@ -16,7 +24,7 @@ Migrations apply automatically on startup. Stop with `docker compose down` (add 
 
 - Docker (with Compose plugin).
 - .NET 10 SDK (`10.0.x`) — only for building from source or running tests.
-- A Discord bot application (<https://discord.com/developers/applications>) with the **Message Content intent** enabled (Bot → Privileged Gateway Intents), invited with scopes `bot` + `applications.commands`:
+- A Discord bot application (<https://discord.com/developers/applications>) with the **Message Content intent** enabled (Bot → Privileged Gateway Intents; the bot also requests the unprivileged `GuildMessageReactions` intent for the highscores — no portal toggle needed), invited with scopes `bot` + `applications.commands`:
 
 ```
 https://discord.com/oauth2/authorize?client_id=<bot id>&scope=bot+applications.commands&permissions=8533303368350784
@@ -35,6 +43,8 @@ Non-secret settings in `appsettings.json`:
 | `BotConfiguration:Presence` / `BotConfiguration:Bio` | *(unset)* | Optional startup activity / profile bio; absent → left untouched. Invalid values fail startup. |
 | `Llm:*` | see `HambotV2/appsettings.json` | Optional LLM features (automatic presence/bio updates). `Llm:ApiKey` is a secret — set via `LLM_API_KEY` in `.env` or `Llm__ApiKey`; absent → all LLM features inactive. |
 | `LinkFix:*` | see `HambotV2/appsettings.json` | Link-repost bounds: distinct links per repost (5), per-channel cooldown seconds (0 = disabled), mapping row cap (50), the Reddit video gate (on, 5 s check timeout, 6 h verdict cache), and hiding the original's embeds after a repost (on; needs Manage Messages). The origin→mirror hosts are runtime state (`!linkfixmap`), never configuration. |
+| `ReactionHighscores:*` | see `HambotV2/appsettings.json` | Caps: tracked emojis per guild (20), excluded messages (100), on-demand/board top counts (10/5), min seconds between edits of bot-maintained posts (30). The channels and tracked/excluded sets are runtime state (the `!reaction*` commands), never config. |
+| `Watchdog:*`, `Notifications:*`, `Reminders:*`, `QuoteOfTheDay:*`, `SlashCommands:Enabled` | see `HambotV2/appsettings.json` | The remaining knobs — alert intervals, notification rate limit, reminder recurrence floor, slash surface. Compose env vars in `.env.example` (`WATCHDOG_*`, `NOTIFY_CHANNEL_ID`, `SLASH_COMMANDS_ENABLED`, …). |
 | `Serilog` | Console + daily `logs/` file | Logging; changeable without rebuilding. |
 
 Secrets (never commit; `.env` and `appsecrets.json` are gitignored):
@@ -76,13 +86,17 @@ The Compose `backup` sidecar (from `scripts/backup/`) dumps the database on sche
 
 ## LLM features (opt-in)
 
-Set `LLM_API_KEY` (Mistral API key, a secret) in `.env` to activate; without it every LLM feature is inactive and `!llmstatus` / `!health` report so. Settings live under `Llm:*` in `appsettings.json` (see the table in `docs/software-design.md` §3.12): model, persona seed, chat-context bounds (20 messages / 4000 chars / 24 h max age), daily request budget (default 500/UTC day), and the opt-in presence/bio update jobs (`LLM_PRESENCE_UPDATES_ENABLED`, `LLM_BIO_UPDATES_ENABLED`, each with its own `LLM_*_INTERVAL_MINUTES`). The bot automatically refreshes its presence and bio on their own intervals, in the persona's voice. Runtime controls are eight separate commands: `!llmstatus` (state report), `!llmswitch off|on` (in-memory kill switch), `!llmupdate [presence|bio]` (run an update now, even with the jobs off — still gated by the kill switch/budget), `!llminterval <presence|bio> [minutes|reset]` (per-job runtime interval, in-memory, floor 1 min), `!model [list|<name>|clear]` (model override, validated against the provider's list), `!persona global [<text...>|clear]` (global persona override) and `!persona server [<text...>|clear]` (per-guild override), `!llmcontext on|off` (per-guild chat-context opt-in, persisted, off by default; DM-triggered updates never read chat), `!llmchannels [add|remove <#channel|id>|clear]` (per-guild channel allowlist). The watchdog alerts on budget exhaustion and on 3 consecutive LLM failures.
+Set `LLM_API_KEY` (Mistral API key, a secret) in `.env` to activate; without it every LLM feature is inactive and `!llmstatus` / `!health` report so. Settings live under `Llm:*` in `appsettings.json` (see the table in `docs/software-design.md` §3.12): model, persona seed, chat-context bounds (20 messages / 4000 chars / 24 h max age), daily request budget (default 500/UTC day), and the opt-in presence/bio update jobs (`LLM_PRESENCE_UPDATES_ENABLED`, `LLM_BIO_UPDATES_ENABLED`, each with its own `LLM_*_INTERVAL_MINUTES`). The bot automatically refreshes its presence and bio on their own intervals, in the persona's voice. Runtime controls are eight separate commands: `!llmstatus` (state report), `!llmswitch off|on` (in-memory kill switch), `!llmupdate [presence|bio]` (run an update now, even with the jobs off — still gated by the kill switch/budget), `!llminterval <presence|bio> [minutes|reset]` (per-job runtime interval, in-memory, floor 1 min), `!model [list|<name>|clear]` (model override, validated against the provider's list), `!persona global [<text...>|clear]` (global persona override) and `!persona server [<text...>|clear]` (per-guild override), `!llmchat on|off` (per-guild chat-context opt-in, persisted, off by default; DM-triggered updates never read chat), `!llmchannels [add|remove <#channel|id>|clear]` (per-guild channel allowlist). The watchdog alerts on budget exhaustion and on 3 consecutive LLM failures.
 
 ## Link reposts (opt-in)
 
 X/Twitter and Reddit links unfurl badly in Discord (X serves no usable metadata; Reddit's own preview loses video audio and extra images). A server that opts in with `!linkfix on` (admin tier, persisted, off by default) gets exactly one follow-up reply per member message carrying such a link: the same posts on a fixed-embed mirror — `fxtwitter.com` for X/Twitter, `redditez.com` for Reddit — one URL per line, no mentions. The member's message is never edited or deleted, and once the repost has replaced **every** link in it the bot hides the original's previews (Discord's `SUPPRESS_EMBEDS` flag — it needs Manage Messages, and a mixed message keeps the previews the bot did not replace); nothing is resolved or stored: the rewrite is a host swap, so only canonical post paths and Reddit's `/r/<sub>/s/<id>` share links qualify (the mirror resolves the share token), while short/opaque links (`redd.it/<id>`, `x.com/i/…`, `t.co/…`) are skipped rather than resolved. Reddit is gated on video: a Reddit link is reposted only when its mirror's preview declares a video (`og:video`), because a text or image post unfurls fine on its own — that check is one bounded request per unseen link (5 s timeout; only a real answer keeps for 6 h, a page that answers nothing is retried next time; fail closed, nothing logged); `LINKFIX_REDDIT_VIDEO_PROBE=false` reposts Reddit links unchecked. Bounds: `LINKFIX_MAX_LINKS_PER_MESSAGE` (5) links per repost and at most one repost per channel per `LINKFIX_CHANNEL_COOLDOWN_SECONDS` (0 = disabled). DMs, command invocations, and bot/webhook messages are never scanned, and maintenance mode pauses the listener.
 
 The mapping is global and bot-owner managed — no deploy needed when a mirror gets rate-limited or blocked: `!linkfixmap` lists the effective table with each row's layer (`runtime` / `shipped default`), `!linkfixmap <origin-host> <mirror-host>` repoints an origin (e.g. `!linkfixmap x.com vxtwitter.com`) or adds a site the shipped table lacks, and `!linkfixmap clear <origin-host>` drops the override. A change applies from the next message and survives a restart.
+
+## Emoji reaction highscores
+
+Track emojis per server and the bot keeps a highscore board for each: `!reactiontrack <emoji>` starts tracking an emoji (a second emoji can be grouped under it as an alias, so both count on the same board entry); `!reactionhighscores [emoji] [top N]` shows the board in-channel, ranked by each message's all-time peak — removing reactions lowers the live count but never the recorded peak. When a message takes the lead for a tracked emoji, the bot announces it in the channel set with `!reactionhighscorechannel` (a later new peak on the same message edits that post in place instead of reposting; dethroned posts stay as the record), and `!reactionhighscoreboard <#channel>` maintains a permanent, auto-updating board post there. Only human reactors count and the author's own reaction never does; single messages can be excluded with `!reactionhighscoreignore <message-id>`. The admin commands (`!reactiontrack`, `!reactionuntrack`, `!reactiontracklist`, `!reactiontrackclear`, `!reactionhighscoreignore`, `!reactionhighscorechannel`, `!reactionhighscoreboard`) are admin tier, guild-only, and slash-eligible; `!reactionhighscores` is everyone-tier and text-only. Bounds via `REACTIONHIGHSCORES_*` in `.env` (tracked-emoji and exclusion caps, board sizes, and a 30 s minimum between edits of bot-maintained posts — edits due inside that window are deferred and coalesced).
 
 ## MCP endpoint (agent API)
 
@@ -94,7 +108,7 @@ The agent acts at the lowest tier (0) per server; a guild owner or the bot owner
 
 ## Slash commands
 
-Opt-in via `SLASH_COMMANDS_ENABLED=true` (requires the `applications.commands` invite scope): the administrative/configuration commands (including the LLM commands `/llmstatus`, `/llmswitch`, `/llmupdate`, `/llminterval`, `/model`, `/persona`, `/llmcontext`, `/llmchannels` and `/linkfix`, `/linkfixmap`), the reminder commands, `/searchquotes`, `/version`, and `/help` run through the same command pipeline with identical permissions and cooldowns, but every reply is ephemeral (visible only to the invoker); multi-page `/help` and `/searchquotes` replies carry previous/next buttons. Community-facing commands (`!quote` & co., custom responses) stay text-only. Global commands can take up to an hour to appear.
+Opt-in via `SLASH_COMMANDS_ENABLED=true` (requires the `applications.commands` invite scope): the administrative/configuration commands (including the LLM commands `/llmstatus`, `/llmswitch`, `/llmupdate`, `/llminterval`, `/model`, `/persona`, `/llmchat`, `/llmchannels`, the link-fix commands `/linkfix`, `/linkfixmap`, and the reaction-highscore admin commands `/reactiontrack`, `/reactionuntrack`, `/reactiontracklist`, `/reactiontrackclear`, `/reactionhighscoreignore`, `/reactionhighscorechannel`, `/reactionhighscoreboard`), the reminder commands, `/searchquotes`, `/version`, and `/help` run through the same command pipeline with identical permissions and cooldowns, but every reply is ephemeral (visible only to the invoker); multi-page `/help` and `/searchquotes` replies carry previous/next buttons. Community-facing commands (`!quote` & co., custom responses, `!reactionhighscores`) stay text-only. Global commands can take up to an hour to appear.
 
 ## Building & running locally
 
@@ -147,10 +161,14 @@ Expected startup logs: `Bot version: <version>` → `Database migrations applied
 | `!llminterval <presence\|bio> [minutes\|reset]` | 4 | Per-job runtime interval override, in-memory, floor 1 min. DM-usable, slash-eligible. |
 | `!model [list\|<name>\|clear]` | 2 | Effective model / provider list / persisted override, validated against the API. DM-usable, slash-eligible. |
 | `!persona [global\|server [<text...>\|clear]]` | 2 | Effective persona for the current scope; global (DM-usable) and per-server (guild-only) overrides, persisted. Slash-eligible. |
-| `!llmcontext [on\|off]` | 2 | Per-guild chat-context opt-in (persisted, default off). Guild-only, slash-eligible. |
+| `!llmchat [on\|off]` | 2 | Per-guild chat-context opt-in (persisted, default off). Guild-only, slash-eligible. |
 | `!llmchannels [add\|remove <#channel\|id>\|clear]` | 2 | Per-guild LLM chat-context channel allowlist. Guild-only, slash-eligible. |
 | `!linkfix [on\|off]` | 2 | Per-server fixed-embed link reposting opt-in (persisted, default off). Guild-only, slash-eligible. |
 | `!linkfixmap [<origin-host> <mirror-host> \| clear <origin-host>]` | 4 | The global origin→mirror table: list with layers, repoint or add an origin, or drop an override. DM-usable, slash-eligible. |
+| `!reactionhighscores [emoji] [top N]` | 0 | This server's reaction highscores, ranked by peak. Text-only (community-facing). |
+| `!reactiontrack <emoji> [alias]` / `!reactionuntrack <emoji>` / `!reactiontracklist` / `!reactiontrackclear` | 2 | Track an emoji (optionally grouping an alias under it), untrack, list, or clear all tracked emojis. Guild-only, slash-eligible. |
+| `!reactionhighscoreignore <message-id\|list\|clear>` | 2 | Exclude messages from scoring, or list/clear the exclusions. Guild-only, slash-eligible. |
+| `!reactionhighscorechannel <#ch\|off>` / `!reactionhighscoreboard <#ch\|off>` | 2 | Set the new-highscore announcement channel / the permanent board post channel. Guild-only, slash-eligible. |
 | `!agenttier [<tier 0-4>\|clear]` | Tier the MCP operator agent acts at here. Owner tier. |
 | `!health` / `!notifychannel [<#ch>\|clear]` / `!backup` / `!backups` / `!restorebackup <name> [confirm]` | Bot-owner tier; all DM-usable. |
 | `!presence [<type> <text...>\|clear]` / `!bio [<text...>\|clear]` | Activity ("About Me"). Bot-owner tier; not persisted across restarts. |
