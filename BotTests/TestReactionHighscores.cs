@@ -195,7 +195,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task IntakeGates_BotAuthor_BotReactor_SelfReaction_Excluded_DmOrUnfetchable()
+        public async Task IntakeGates_BotAuthor_BotReactor_Excluded_DmOrUnfetchable()
         {
             var h = new Harness();
             h.Track();
@@ -208,13 +208,38 @@ namespace BotTests
             h.Fetchable(ChannelId, 102);
 
             await h.Service.HandleReactionAsync(h.Add(reactorBot: true, reactor: 61));                 // bot reactor
-            await h.Service.HandleReactionAsync(h.Add(reactor: AuthorId));                              // self reaction
             await h.Service.HandleReactionAsync(h.Add(messageId: 101, authorBot: true));                // bot-authored message
             await h.Service.HandleReactionAsync(h.Add(messageId: 102));                                 // excluded message
             await h.Service.ProcessReactionEventAsync(ChannelId, 999, Emoji, 60, added: true);          // unfetchable (DM/unknown)
 
             Assert.AreEqual(0, h.Database.ReactionScores.Count());
             Assert.AreEqual(0, h.Database.ReactionHighscores.Count());
+        }
+
+        [TestMethod]
+        public async Task AuthorSelfReaction_NeverScoresPeaksOrAnnounces()
+        {
+            var h = new Harness();
+            h.Track();
+            var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
+            h.SetChannels(boardChannel: null);
+
+            // The author's own reaction is dropped entirely: no score row, no peak row, no post.
+            await h.Service.HandleReactionAsync(h.Add(reactor: AuthorId));
+            Assert.AreEqual(0, h.Database.ReactionScores.Count());
+            Assert.AreEqual(0, h.Database.ReactionHighscores.Count());
+            Assert.AreEqual(0, announcement.Sends.Count);
+
+            // A real reactor afterwards counts as 1, not 2 — the self-reaction left no trace.
+            await h.Service.HandleReactionAsync(h.Add(reactor: 60));
+            Assert.AreEqual(1, h.Database.ReactionScores.Count());
+            Assert.AreEqual(1, Peak(h));
+            Assert.AreEqual(1, announcement.Sends.Count);
+
+            // A self-reaction removal changes nothing either.
+            await h.Service.HandleReactionAsync(h.Remove(reactor: AuthorId));
+            Assert.AreEqual(1, h.Database.ReactionScores.Count());
+            Assert.AreEqual(1, Peak(h));
         }
 
         [TestMethod]
