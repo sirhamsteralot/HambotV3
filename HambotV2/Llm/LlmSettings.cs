@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace HambotV2.Llm
 {
     /// <summary>
@@ -184,6 +186,45 @@ namespace HambotV2.Llm
             };
         }
 
+        /// <summary>
+        /// The tweakable participation knobs — every <c>Llm:Chat:*</c> value except
+        /// <see cref="CheckIntervalMinutes"/> (the global job cadence, not per-guild) and
+        /// <see cref="DefaultDailyReplyCap"/> (has its own command, <c>llmreplycap</c>). Names are lowercase.
+        /// </summary>
+        public static readonly IReadOnlyList<LlmChatKnob> Knobs = new LlmChatKnob[]
+        {
+            new("mentionprobability", "Base probability for a mention (@/name/reply-to-bot) candidate (0-1].", LlmChatKnobKind.Probability, 0, chat => chat.MentionProbability, (chat, value) => chat with { MentionProbability = value }),
+            new("keywordprobability", "Base probability for a keyword candidate (0-1].", LlmChatKnobKind.Probability, 0, chat => chat.KeywordProbability, (chat, value) => chat with { KeywordProbability = value }),
+            new("periodicprobability", "Base probability for a periodic candidate (0-1].", LlmChatKnobKind.Probability, 0, chat => chat.PeriodicProbability, (chat, value) => chat with { PeriodicProbability = value }),
+            new("maxprobability", "Cap on the rolled probability (0-1].", LlmChatKnobKind.Probability, 0, chat => chat.MaxProbability, (chat, value) => chat with { MaxProbability = value }),
+            new("questionboost", "Multiplier when the triggering message ends with a question mark (>0).", LlmChatKnobKind.Factor, 0, chat => chat.QuestionBoost, (chat, value) => chat with { QuestionBoost = value }),
+            new("authorrotationminutes", "Minutes after replying to an author before that author is dampened no more (>=1).", LlmChatKnobKind.Int, 1, chat => chat.AuthorRotationMinutes, (chat, value) => chat with { AuthorRotationMinutes = (int)value }),
+            new("authorrotationfactor", "Multiplier when the bot replied to the same author within the rotation window (>0).", LlmChatKnobKind.Factor, 0, chat => chat.AuthorRotationFactor, (chat, value) => chat with { AuthorRotationFactor = value }),
+            new("activitywindowminutes", "Rolling activity window; a restart resets the in-memory counters (>=1).", LlmChatKnobKind.Int, 1, chat => chat.ActivityWindowMinutes, (chat, value) => chat with { ActivityWindowMinutes = (int)value }),
+            new("burstmessages", "Messages within the burst window that force the hot activity tier (>=1).", LlmChatKnobKind.Int, 1, chat => chat.BurstMessages, (chat, value) => chat with { BurstMessages = (int)value }),
+            new("burstwindowminutes", "Burst detection window in minutes (>=1).", LlmChatKnobKind.Int, 1, chat => chat.BurstWindowMinutes, (chat, value) => chat with { BurstWindowMinutes = (int)value }),
+            new("minmessagesbetweenreplies", "Minimum human messages between two participation replies (>=1).", LlmChatKnobKind.Int, 1, chat => chat.MinMessagesBetweenReplies, (chat, value) => chat with { MinMessagesBetweenReplies = (int)value }),
+            new("minminutesbetweenreplies", "Minimum minutes between two participation replies (>=1).", LlmChatKnobKind.Int, 1, chat => chat.MinMinutesBetweenReplies, (chat, value) => chat with { MinMinutesBetweenReplies = (int)value }),
+            new("channelcooldownminutes", "Minimum minutes since the bot's last reply in that channel (>=1).", LlmChatKnobKind.Int, 1, chat => chat.ChannelCooldownMinutes, (chat, value) => chat with { ChannelCooldownMinutes = (int)value }),
+            new("contextmessages", "Newest same-channel messages added to the prompt besides the triggering message (>=1).", LlmChatKnobKind.Int, 1, chat => chat.ContextMessages, (chat, value) => chat with { ContextMessages = (int)value })
+        };
+
+        /// <summary>The knob with the given name (case-insensitive), or null when no such knob exists.</summary>
+        public static LlmChatKnob? FindKnob(string? name) =>
+            name is null ? null : Knobs.FirstOrDefault(knob => string.Equals(knob.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Lays per-guild override rows (knob name → raw value) over these configured defaults; rows with an unknown knob or an out-of-range value are ignored.</summary>
+        public LlmChatSettings ApplyOverrides(IEnumerable<KeyValuePair<string, string>> overrides)
+        {
+            LlmChatSettings result = this;
+            foreach (var (key, raw) in overrides)
+            {
+                if (FindKnob(key) is { } knob && knob.Parse(raw) is { } value)
+                    result = knob.Apply(result, value);
+            }
+            return result;
+        }
+
         private static int Int(IConfiguration? configuration, string key, int defaultValue, int minimum) =>
             int.TryParse(configuration?[key], out int value) && value >= minimum ? value : defaultValue;
 
@@ -192,5 +233,48 @@ namespace HambotV2.Llm
 
         private static double Factor(IConfiguration? configuration, string key, double defaultValue) =>
             double.TryParse(configuration?[key], out double value) && value > 0 ? value : defaultValue;
+    }
+
+    /// <summary>The value kind of a participation knob — drives parsing and formatting.</summary>
+    internal enum LlmChatKnobKind
+    {
+        /// <summary>A whole number ≥ the knob's minimum.</summary>
+        Int,
+        /// <summary>A probability in (0, 1].</summary>
+        Probability,
+        /// <summary>A multiplier &gt; 0.</summary>
+        Factor
+    }
+
+    /// <summary>
+    /// One tweakable participation knob: its lowercase name, a help line, the valid range, and how
+    /// to read it from — and apply an override on — an <see cref="LlmChatSettings"/>.
+    /// </summary>
+    internal sealed record LlmChatKnob(
+        string Name,
+        string Description,
+        LlmChatKnobKind Kind,
+        int Min,
+        Func<LlmChatSettings, double> Get,
+        Func<LlmChatSettings, double, LlmChatSettings> Apply)
+    {
+        /// <summary>The value parsed against the kind's range (invariant culture), or null when invalid.</summary>
+        public double? Parse(string? text)
+        {
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+                return null;
+            return Kind switch
+            {
+                LlmChatKnobKind.Int => value >= Min && value == Math.Floor(value) ? value : null,
+                LlmChatKnobKind.Probability => value > 0 && value <= 1 ? value : null,
+                _ => value > 0 ? value : null
+            };
+        }
+
+        /// <summary>The invariant-culture string form stored as the override value.</summary>
+        public string Format(double value) =>
+            Kind == LlmChatKnobKind.Int
+                ? ((int)value).ToString(CultureInfo.InvariantCulture)
+                : value.ToString(CultureInfo.InvariantCulture);
     }
 }

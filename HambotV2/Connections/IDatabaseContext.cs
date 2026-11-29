@@ -29,6 +29,8 @@ namespace HambotV2.Connections
 
         DbSet<DatabaseContext.GuildLlmKeyword> GuildLlmKeywords { get; }
 
+        DbSet<DatabaseContext.GuildLlmChatSetting> GuildLlmChatSettings { get; }
+
         DbSet<DatabaseContext.LinkFixMapping> LinkFixMappings { get; }
 
         DbSet<DatabaseContext.TrackedReactionEmoji> TrackedReactionEmojis { get; }

@@ -792,6 +792,64 @@ namespace BotTests
             Assert.AreEqual(0, custom.DefaultDailyReplyCap);
         }
 
+        [TestMethod]
+        public void Chat_Knob_Overrides_Layer_On_The_Configured_Defaults()
+        {
+            LlmChatSettings configured = new() { MentionProbability = 0.6, ChannelCooldownMinutes = 10 };
+
+            LlmChatSettings overridden = configured.ApplyOverrides(new[]
+            {
+                new KeyValuePair<string, string>("mentionprobability", "1"),
+                new KeyValuePair<string, string>("channelcooldownminutes", "5"),
+                new KeyValuePair<string, string>("maxprobability", "7"),
+                new KeyValuePair<string, string>("burstmessages", "2.5"),
+                new KeyValuePair<string, string>("nosuchknob", "3")
+            });
+            Assert.AreEqual(1.0, overridden.MentionProbability);
+            Assert.AreEqual(5, overridden.ChannelCooldownMinutes);
+            Assert.AreEqual(0.9, overridden.MaxProbability, "an out-of-range override is ignored");
+            Assert.AreEqual(5, overridden.BurstMessages, "a non-whole-number override of an int knob is ignored");
+            Assert.AreEqual(0.6, configured.MentionProbability, "the configured instance is unchanged");
+        }
+
+        // --- per-guild knob overrides ---
+
+        [TestMethod]
+        public async Task Per_Guild_Probability_Override_Changes_The_Roll()
+        {
+            // Normal activity (p = 0.6): the 0.85 roll does not reply against the configured default...
+            var rig = CreateRig(settings: Settings(NoBurst()), random: () => 0.85);
+            for (ulong i = 1; i <= 4; i++)
+                await SendAsync(rig, "hi", id: i);
+            await SendAsync(rig, "hey <@42>", mentioned: [BotId], id: 5);
+            Assert.AreEqual(0, rig.Sent.Count, "configured default mentionprobability 0.6 < 0.85");
+
+            // ...but the server override raises the base to 1 (capped at MaxProbability 0.9) and the same roll replies.
+            rig.Database.GuildLlmChatSettings.Add(new DatabaseContext.GuildLlmChatSetting { GuildId = GuildId, Key = "mentionprobability", Value = "1" });
+            rig.Database.SaveChanges();
+            await SendAsync(rig, "hey <@42>", mentioned: [BotId], id: 6);
+            Assert.AreEqual(1, rig.Sent.Count, "server override mentionprobability 1 (capped 0.9) > 0.85 — applies from the next message");
+        }
+
+        [TestMethod]
+        public async Task Per_Guild_Bound_Overrides_Change_The_Cadence()
+        {
+            var rig = CreateRig(random: () => 0.0); // default bounds: 10 messages / 30 min / 10 min cooldown
+            await SendAsync(rig, "hey <@42>", mentioned: [BotId], id: 1);
+            Assert.AreEqual(1, rig.Sent.Count);
+
+            await SendAsync(rig, "again <@42>", mentioned: [BotId], id: 2);
+            Assert.AreEqual(1, rig.Sent.Count, "the default 10-message cadence blocks the immediate second reply");
+
+            foreach (var (key, value) in new[] { ("minmessagesbetweenreplies", "1"), ("minminutesbetweenreplies", "60"), ("channelcooldownminutes", "60") })
+                rig.Database.GuildLlmChatSettings.Add(new DatabaseContext.GuildLlmChatSetting { GuildId = GuildId, Key = key, Value = value });
+            rig.Database.SaveChanges();
+            rig.Time.Advance(TimeSpan.FromMinutes(61));
+
+            await SendAsync(rig, "and again <@42>", mentioned: [BotId], id: 3);
+            Assert.AreEqual(2, rig.Sent.Count, "the server overrides relax the cadence from the next message");
+        }
+
         // --- commands ---
 
         [TestMethod]
@@ -853,7 +911,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task LlmKeywordsCommand_Manages_The_Per_Guild_Keyword_List()
+        public async Task LlmKeywordsCommand_Lists_And_Clears_The_Per_Guild_Keyword_List()
         {
             var database = DiscordTestDoubles.CreateDatabase();
             var command = new LlmKeywordsCommand();
@@ -861,42 +919,139 @@ namespace BotTests
             var empty = await ExecuteAsync(command, database, "!llmkeywords", authorId: 200);
             StringAssert.Contains(empty[0], "none configured");
 
-            await ExecuteAsync(command, database, "!llmkeywords add Hamster", authorId: 200);
-            Assert.AreEqual("hamster", database.GuildLlmKeywords.Single(r => r.GuildId == GuildId).Keyword, "stored lowercase");
+            database.GuildLlmKeywords.Add(new DatabaseContext.GuildLlmKeyword { GuildId = GuildId, Keyword = "hamster" });
+            database.GuildLlmKeywords.Add(new DatabaseContext.GuildLlmKeyword { GuildId = GuildId, Keyword = "big wheel" });
+            database.SaveChanges();
 
-            var dupe = await ExecuteAsync(command, database, "!llmkeywords add hamster", authorId: 200);
-            StringAssert.Contains(dupe[0], "already");
-
-            await ExecuteAsync(command, database, "!llmkeywords add big wheel", authorId: 200);
             var list = await ExecuteAsync(command, database, "!llmkeywords", authorId: 200);
+            StringAssert.Contains(list[0], "(2)");
             StringAssert.Contains(list[0], "`hamster`");
             StringAssert.Contains(list[0], "`big wheel`");
 
-            var missing = await ExecuteAsync(command, database, "!llmkeywords remove banana", authorId: 200);
-            StringAssert.Contains(missing[0], "not a participation keyword");
+            var add = await ExecuteAsync(command, database, "!llmkeywords add hamster", authorId: 200);
+            StringAssert.Contains(add[0], "llmkeywordadd", "adding moved to its own command");
 
-            await ExecuteAsync(command, database, "!llmkeywords remove hamster", authorId: 200);
-            Assert.IsFalse(database.GuildLlmKeywords.Any(r => r.GuildId == GuildId && r.Keyword == "hamster"));
-
-            var tooLong = await ExecuteAsync(command, database, "!llmkeywords add " + new string('x', 101), authorId: 200);
-            StringAssert.Contains(tooLong[0], "too long");
-
-            await ExecuteAsync(command, database, "!llmkeywords clear", authorId: 200);
+            var clear = await ExecuteAsync(command, database, "!llmkeywords clear", authorId: 200);
+            StringAssert.Contains(clear[0], "cleared");
             Assert.AreEqual(0, database.GuildLlmKeywords.Count(r => r.GuildId == GuildId));
 
-            var dm = await ExecuteAsync(command, database, "!llmkeywords add x", authorId: 200, directMessage: true);
+            var dm = await ExecuteAsync(command, database, "!llmkeywords", authorId: 200, directMessage: true);
             StringAssert.Contains(dm[0], "only available in servers");
         }
 
         [TestMethod]
-        public void Participation_Commands_Declare_The_Admin_Tier()
+        public async Task LlmKeywordAddCommand_Adds_A_Whole_List_At_Once()
+        {
+            var database = DiscordTestDoubles.CreateDatabase();
+            var command = new LlmKeywordAddCommand();
+
+            var usage = await ExecuteAsync(command, database, "!llmkeywordadd", authorId: 200);
+            StringAssert.Contains(usage[0], "Usage");
+
+            var added = await ExecuteAsync(command, database, "!llmkeywordadd Hamster, big wheel ,rat", authorId: 200);
+            StringAssert.Contains(added[0], "Added `hamster`, `big wheel`, `rat`");
+            CollectionAssert.AreEquivalent(
+                new[] { "hamster", "big wheel", "rat" },
+                database.GuildLlmKeywords.Where(r => r.GuildId == GuildId).Select(r => r.Keyword).ToArray(),
+                "the whole list is stored lowercase, multi-word entries included");
+
+            var mixed = await ExecuteAsync(command, database, "!llmkeywordadd hamster, wheel", authorId: 200);
+            StringAssert.Contains(mixed[0], "Added `wheel`");
+            StringAssert.Contains(mixed[0], "Already keywords: `hamster`");
+
+            var tooLong = await ExecuteAsync(command, database, "!llmkeywordadd " + new string('x', 101) + ", ok", authorId: 200);
+            StringAssert.Contains(tooLong[0], "Too long");
+            StringAssert.Contains(tooLong[0], "100");
+            Assert.IsTrue(database.GuildLlmKeywords.Any(r => r.GuildId == GuildId && r.Keyword == "ok"), "the valid entry of the list is still added");
+
+            var dm = await ExecuteAsync(command, database, "!llmkeywordadd x", authorId: 200, directMessage: true);
+            StringAssert.Contains(dm[0], "only available in servers");
+        }
+
+        [TestMethod]
+        public async Task LlmKeywordRemoveCommand_Removes_A_Whole_List_At_Once()
+        {
+            var database = DiscordTestDoubles.CreateDatabase();
+            foreach (string keyword in new[] { "hamster", "big wheel", "rat" })
+                database.GuildLlmKeywords.Add(new DatabaseContext.GuildLlmKeyword { GuildId = GuildId, Keyword = keyword });
+            database.SaveChanges();
+            var command = new LlmKeywordRemoveCommand();
+
+            var usage = await ExecuteAsync(command, database, "!llmkeywordremove", authorId: 200);
+            StringAssert.Contains(usage[0], "Usage");
+
+            var removed = await ExecuteAsync(command, database, "!llmkeywordremove Hamster, big wheel", authorId: 200);
+            StringAssert.Contains(removed[0], "Removed `hamster`, `big wheel`");
+            Assert.AreEqual(1, database.GuildLlmKeywords.Count(r => r.GuildId == GuildId));
+
+            var mixed = await ExecuteAsync(command, database, "!llmkeywordremove banana, rat", authorId: 200);
+            StringAssert.Contains(mixed[0], "Removed `rat`");
+            StringAssert.Contains(mixed[0], "Not participation keywords of this server: `banana`");
+            Assert.AreEqual(0, database.GuildLlmKeywords.Count(r => r.GuildId == GuildId));
+
+            var dm = await ExecuteAsync(command, database, "!llmkeywordremove x", authorId: 200, directMessage: true);
+            StringAssert.Contains(dm[0], "only available in servers");
+        }
+
+        [TestMethod]
+        public async Task LlmParticipationCommand_Manages_The_Per_Guild_Knob_Overrides()
+        {
+            var database = DiscordTestDoubles.CreateDatabase();
+            var command = new LlmParticipationCommand(Settings());
+
+            var list = await ExecuteAsync(command, database, "!llmparticipation", authorId: 200);
+            StringAssert.Contains(list[0], "`mentionprobability` = 0.6 (configured default)");
+            StringAssert.Contains(list[0], "`channelcooldownminutes` = 10 (configured default)");
+            StringAssert.Contains(list[0], "llmreplycap");
+
+            var show = await ExecuteAsync(command, database, "!llmparticipation mentionprobability", authorId: 200);
+            StringAssert.Contains(show[0], "`mentionprobability` = 0.6 (configured default)");
+
+            var set = await ExecuteAsync(command, database, "!llmparticipation mentionprobability 1", authorId: 200);
+            StringAssert.Contains(set[0], "`mentionprobability` set to 1");
+            var row = database.GuildLlmChatSettings.Single(r => r.GuildId == GuildId);
+            Assert.AreEqual("mentionprobability", row.Key);
+            Assert.AreEqual("1", row.Value);
+
+            var showOverride = await ExecuteAsync(command, database, "!llmparticipation MentionProbability", authorId: 200);
+            StringAssert.Contains(showOverride[0], "= 1 (server override)", "the knob name is case-insensitive");
+
+            var setInt = await ExecuteAsync(command, database, "!llmparticipation channelcooldownminutes 5", authorId: 200);
+            StringAssert.Contains(setInt[0], "set to 5");
+            Assert.AreEqual(2, database.GuildLlmChatSettings.Count(r => r.GuildId == GuildId));
+
+            var badProbability = await ExecuteAsync(command, database, "!llmparticipation mentionprobability 1.5", authorId: 200);
+            StringAssert.Contains(badProbability[0], "not valid");
+
+            var badInt = await ExecuteAsync(command, database, "!llmparticipation channelcooldownminutes 2.5", authorId: 200);
+            StringAssert.Contains(badInt[0], "not valid");
+
+            var unknown = await ExecuteAsync(command, database, "!llmparticipation nope", authorId: 200);
+            StringAssert.Contains(unknown[0], "Unknown knob");
+
+            var reset = await ExecuteAsync(command, database, "!llmparticipation mentionprobability reset", authorId: 200);
+            StringAssert.Contains(reset[0], "configured default");
+            Assert.IsFalse(database.GuildLlmChatSettings.Any(r => r.GuildId == GuildId && r.Key == "mentionprobability"));
+
+            var dm = await ExecuteAsync(command, database, "!llmparticipation", authorId: 200, directMessage: true);
+            StringAssert.Contains(dm[0], "only available in servers");
+        }
+
+        [TestMethod]
+        public void Participation_Commands_Declare_Their_Tiers()
         {
             Assert.AreEqual(PermissionTier.Admin, new LlmReplyCommand().DefaultPermissionTier);
             Assert.AreEqual(PermissionTier.Admin, new LlmReplyCapCommand().DefaultPermissionTier);
             Assert.AreEqual(PermissionTier.Admin, new LlmKeywordsCommand().DefaultPermissionTier);
+            Assert.AreEqual(PermissionTier.Admin, new LlmKeywordAddCommand().DefaultPermissionTier);
+            Assert.AreEqual(PermissionTier.Admin, new LlmKeywordRemoveCommand().DefaultPermissionTier);
+            Assert.AreEqual(PermissionTier.Owner, new LlmParticipationCommand().DefaultPermissionTier, "the knob command is server-owner tier");
             Assert.IsNotNull(new LlmReplyCommand().ApplicationCommand);
             Assert.IsNotNull(new LlmReplyCapCommand().ApplicationCommand);
             Assert.IsNotNull(new LlmKeywordsCommand().ApplicationCommand);
+            Assert.IsNotNull(new LlmKeywordAddCommand().ApplicationCommand);
+            Assert.IsNotNull(new LlmKeywordRemoveCommand().ApplicationCommand);
+            Assert.IsNotNull(new LlmParticipationCommand().ApplicationCommand);
         }
 
         [TestMethod]

@@ -26,6 +26,8 @@ namespace HambotV2.Connections
 
         public DbSet<GuildLlmKeyword> GuildLlmKeywords { get; set; }
 
+        public DbSet<GuildLlmChatSetting> GuildLlmChatSettings { get; set; }
+
         public DbSet<LinkFixMapping> LinkFixMappings { get; set; }
 
         public DbSet<TrackedReactionEmoji> TrackedReactionEmojis { get; set; }
@@ -55,6 +57,9 @@ namespace HambotV2.Connections
             modelBuilder.Entity<GuildLlmChannel>().HasKey(row => new { row.GuildId, row.ChannelId });
             modelBuilder.Entity<GuildLlmKeyword>().HasKey(row => new { row.GuildId, row.Keyword });
             modelBuilder.Entity<GuildLlmKeyword>().Property(row => row.Keyword).HasMaxLength(GuildLlmKeyword.MaxKeywordLength);
+            modelBuilder.Entity<GuildLlmChatSetting>().HasKey(row => new { row.GuildId, row.Key });
+            modelBuilder.Entity<GuildLlmChatSetting>().Property(row => row.Key).HasMaxLength(GuildLlmChatSetting.MaxKeyLength);
+            modelBuilder.Entity<GuildLlmChatSetting>().Property(row => row.Value).HasMaxLength(GuildLlmChatSetting.MaxValueLength);
             modelBuilder.Entity<LinkFixMapping>().HasKey(mapping => mapping.OriginHost);
             modelBuilder.Entity<TrackedReactionEmoji>().HasKey(row => new { row.GuildId, row.EmojiKey });
             modelBuilder.Entity<TrackedReactionEmojiAlias>().HasKey(row => new { row.GuildId, row.AliasKey });
@@ -269,6 +274,26 @@ namespace HambotV2.Connections
 
             /// <summary>The keyword, lowercase, non-empty, at most 100 characters.</summary>
             public string Keyword { get; set; } = string.Empty;
+        }
+
+        /// <summary>
+        /// One per-guild override of an <c>Llm:Chat:*</c> participation knob: the key is the knob
+        /// name (lowercase), the value the invariant-culture number — validated against the knob's
+        /// range when written. The key carries the knob, so one override per knob per guild; a row
+        /// absent means the configured default applies.
+        /// </summary>
+        public class GuildLlmChatSetting
+        {
+            public const int MaxKeyLength = 64;
+            public const int MaxValueLength = 32;
+
+            public ulong GuildId { get; set; }
+
+            /// <summary>The knob name, lowercase, at most 64 characters.</summary>
+            public string Key { get; set; } = string.Empty;
+
+            /// <summary>The override value as an invariant-culture number, at most 32 characters.</summary>
+            public string Value { get; set; } = string.Empty;
         }
 
         /// <summary>

@@ -6,22 +6,22 @@ Each task carries: **Problem** (what's missing today), **Steps** (ordered checkl
 
 ## Phase #2: LLM Integration
 
-- [ ] **LLM conversation participation (Phase B) — specified, ready to implement (FR-170–FR-182 in §2.26 of the requirements; design §3.21; NFR-34)**
+- [ ] **LLM conversation participation (Phase B) — specified, ready to implement (FR-170–FR-182 + FR-184 in §2.26 of the requirements; design §3.21; NFR-34)**
 
     **Problem**: phase 1 only generates presence text; the bot never talks in chat. Phase B lets it occasionally join the conversation in opted-in guilds.
 
-    **Locked decisions**: Phase B only — memory & personality (Phase C) stay a separate future task below · builds directly on the §3.12 toolkit (the §3.20 registry pipeline stays **(planned)** until memory needs it) · triggers = keyword (bot `@` mention **or** its name fuzzy-matched — the bot's own username/display name/nickname in that guild, resolved live, no config key / reply-to-bot / per-guild keyword) + periodic (job on the shared `PeriodicJobHost`), probabilistic and scaled by channel activity — a trigger never guarantees a message · per-guild opt-in `!llmreply` + the shared `!llmchannels` allowlist governs reading and posting · minimal context now (triggering message + small same-channel window; attention-span history comes with memory) · per-guild daily reply cap `!llmreplycap` (`0` = unlimited) on top of the global gate budget · output never contains mentions (`AllowedMentions.None`) · separate top-level commands (`!llmreply`, `!llmreplycap`, `!llmkeywords`), and `!llmchat` is renamed to `!llmcontext` (FR-182) · presence/bio loops keep their dedicated loop (`!llminterval` stays; bot-chosen cadence is a future idea — see task 2).
+    **Locked decisions**: Phase B only — memory & personality (Phase C) stay a separate future task below · builds directly on the §3.12 toolkit (the §3.20 registry pipeline stays **(planned)** until memory needs it) · triggers = keyword (bot `@` mention **or** its name fuzzy-matched — the bot's own username/display name/nickname in that guild, resolved live, no config key / reply-to-bot / per-guild keyword) + periodic (job on the shared `PeriodicJobHost`), probabilistic and scaled by channel activity — a trigger never guarantees a message · per-guild opt-in `!llmreply` + the shared `!llmchannels` allowlist governs reading and posting · minimal context now (triggering message + small same-channel window; attention-span history comes with memory) · per-guild daily reply cap `!llmreplycap` (`0` = unlimited) on top of the global gate budget · output never contains mentions (`AllowedMentions.None`) · separate top-level commands (`!llmreply`, `!llmreplycap`, `!llmkeywords`/`!llmkeywordadd`/`!llmkeywordremove`, plus server-owner-tier `!llmparticipation` for per-guild knob overrides), and `!llmchat` is renamed to `!llmcontext` (FR-182) · presence/bio loops keep their dedicated loop (`!llminterval` stays; bot-chosen cadence is a future idea — see task 2).
 
     **Steps**:
 
     1. Rename `!llmchat` → `!llmcontext` across code, tests, README, manual-test-plan (FR-182).
     2. Migration `AddLlmParticipation`: `GuildLlmKeyword` table, `GuildSetting.LlmReplyEnabled` / `LlmReplyDailyCap` columns (§3.21).
     3. `ChatParticipationService` (hosted) + trigger/bounds/probability logic per §3.21: own `Attach()` on `MessageReceived` for activity counters + the message trigger (`@`/fuzzy name mention, reply-to-bot, keyword), periodic job on `PeriodicJobHost`, injectable random, per-guild semaphore; run path gate → `LlmPromptBuilder` → `ILlmClient` → `LlmOutputValidator` (new channel-message surface ≤ 2000) → send; `!llmstatus` gains the `chat` feature row.
-    4. Commands `llmreply` / `llmreplycap` / `llmkeywords` in `Commands/LlmCommands/`, registered and slash-eligible (FR-170/174/179).
+    4. Commands `llmreply` / `llmreplycap` / `llmkeywords` / `llmkeywordadd` / `llmkeywordremove` / `llmparticipation` in `Commands/LlmCommands/`, registered and slash-eligible (FR-170/174/179/184; the last is server-owner tier 3, backed by the `GuildLlmChatSetting` override table).
     5. Tests: `TestChatParticipation.cs` per NFR-34 (fake client, `FakeTimeProvider`, InMemory, injected random).
     6. Docs as-built at sign-off: drop **(planned)** in §3.21 / §2.26 / NFR-34, README command table + slash list, manual-test-plan §16 additions; build warning-free, tests green.
 
-    **Acceptance criteria**: per FR-170–FR-182 / NFR-34 — opted-in guilds get occasional in-persona replies bounded by the cadence/cap/gate rules with no mentions and untrusted content never stored, logged, or executed; non-opted-in guilds see nothing; failures never crash the bot; build warning-free and tests green.
+    **Acceptance criteria**: per FR-170–FR-182 + FR-184 / NFR-34 — opted-in guilds get occasional in-persona replies bounded by the cadence/cap/gate rules (knobs per-guild overridable by the server owner) with no mentions and untrusted content never stored, logged, or executed; non-opted-in guilds see nothing; failures never crash the bot; build warning-free and tests green.
 
 - [ ] **Phase B2 — adaptive reply decision ("when should I talk") — decisions locked; FRs/design to be authored when scheduled (reserve §2.27 in the requirements and §3.22 in the design; next free FR-183)**
 

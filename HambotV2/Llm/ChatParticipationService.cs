@@ -23,8 +23,11 @@ namespace HambotV2.Llm
     /// once, serialized per guild: gate (feature name <c>chat</c>) → prompt builder (guild persona +
     /// fixed participation block, context as an untrusted data-marked region) → client → output
     /// validation → plain channel message with <see cref="AllowedMentions.None"/>. Any failure
-    /// posts nothing, logs without content, and is never retried. All state is in-memory: a restart
-    /// resets counters and bounds. Without an API key the service stays inactive.
+    /// posts nothing, logs without content, and is never retried. The probability/bound knobs resolve
+    /// per guild on every evaluation — the configured <c>Llm:Chat:*</c> defaults with the guild's
+    /// <see cref="DatabaseContext.GuildLlmChatSetting"/> override rows and daily-cap override layered
+    /// on — so runtime changes apply from the next message, no restart. The counters and bounds state
+    /// is in-memory: a restart resets it. Without an API key the service stays inactive.
     /// </summary>
     internal sealed class ChatParticipationService : BackgroundService
     {
@@ -160,15 +163,17 @@ namespace HambotV2.Llm
 
             ulong guildId = guildChannel.GuildId;
             DateTimeOffset now = _timeProvider.GetUtcNow();
-            RecordActivity(guildId, message.Channel.Id, now);
-
-            // Command invocations belong to the pipeline and never trigger a participation reply.
-            if (message.Content.StartsWith(_guildSettings.GetCommandIdentifier(guildId), StringComparison.Ordinal))
-                return;
 
             using IServiceScope scope = _scopeFactory.CreateScope();
             var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
             var setting = await database.GuildSettings.FindAsync([guildId], cancellationToken);
+            LlmChatSettings chat = await ResolveChatSettingsAsync(database, guildId, setting, cancellationToken);
+
+            RecordActivity(guildId, message.Channel.Id, now, chat);
+
+            // Command invocations belong to the pipeline and never trigger a participation reply.
+            if (message.Content.StartsWith(_guildSettings.GetCommandIdentifier(guildId), StringComparison.Ordinal))
+                return;
 
             // A guild that has not opted in never triggers, reads chat for, or posts.
             if (setting?.LlmReplyEnabled != true)
@@ -190,7 +195,19 @@ namespace HambotV2.Llm
             if (kind is null)
                 return;
 
-            await EvaluateAndRunAsync(guildId, message.Channel, message, kind.Value, message.Author.Id, setting.LlmReplyDailyCap, cancellationToken);
+            await EvaluateAndRunAsync(guildId, message.Channel, message, kind.Value, message.Author.Id, chat, cancellationToken);
+        }
+
+        /// <summary>The effective knobs of a guild: the configured <c>Llm:Chat:*</c> defaults with the guild's override rows and daily-cap override layered on. Read per message and per periodic run, so runtime changes apply from the next evaluation — no restart.</summary>
+        private async Task<LlmChatSettings> ResolveChatSettingsAsync(IDatabaseContext database, ulong guildId, DatabaseContext.GuildSetting? setting, CancellationToken cancellationToken)
+        {
+            List<DatabaseContext.GuildLlmChatSetting> rows = await database.GuildLlmChatSettings
+                .Where(row => row.GuildId == guildId)
+                .ToListAsync(cancellationToken);
+            LlmChatSettings chat = _settings.Chat.ApplyOverrides(rows.Select(row => new KeyValuePair<string, string>(row.Key, row.Value)));
+            if (setting?.LlmReplyDailyCap is { } cap)
+                chat = chat with { DefaultDailyReplyCap = cap };
+            return chat;
         }
 
         /// <summary>The periodic trigger: every opted-in guild's allowlisted channels that had activity in the window become periodic candidates.</summary>
@@ -213,6 +230,11 @@ namespace HambotV2.Llm
                     .ToListAsync(cancellationToken))
                 .GroupBy(row => row.GuildId)
                 .ToDictionary(group => group.Key, group => (IReadOnlyCollection<ulong>)group.Select(row => row.ChannelId).ToList());
+            var overrides = (await database.GuildLlmChatSettings
+                    .Where(row => optedInIds.Contains(row.GuildId))
+                    .ToListAsync(cancellationToken))
+                .GroupBy(row => row.GuildId)
+                .ToDictionary(group => group.Key, group => (IReadOnlyCollection<KeyValuePair<string, string>>)group.Select(row => new KeyValuePair<string, string>(row.Key, row.Value)).ToList());
 
             foreach (var (key, _) in _activity)
             {
@@ -220,7 +242,12 @@ namespace HambotV2.Llm
                 if (!optedInIds.Contains(guildId))
                     continue;
 
-                var (inWindow, _) = ActivityCounts(guildId, key.ChannelId, now);
+                var setting = optedIn.First(item => item.GuildId == guildId);
+                LlmChatSettings chat = _settings.Chat.ApplyOverrides(overrides.GetValueOrDefault(guildId) ?? []);
+                if (setting.LlmReplyDailyCap is { } cap)
+                    chat = chat with { DefaultDailyReplyCap = cap };
+
+                var (inWindow, _) = ActivityCounts(guildId, key.ChannelId, now, chat);
                 if (inWindow == 0)
                     continue;
 
@@ -231,8 +258,7 @@ namespace HambotV2.Llm
                 if (channel is null)
                     continue;
 
-                int? cap = optedIn.First(setting => setting.GuildId == guildId).LlmReplyDailyCap;
-                await EvaluateAndRunAsync(guildId, channel, triggeringMessage: null, TriggerKind.Periodic, authorId: null, cap, cancellationToken);
+                await EvaluateAndRunAsync(guildId, channel, triggeringMessage: null, TriggerKind.Periodic, authorId: null, chat, cancellationToken);
             }
         }
 
@@ -331,7 +357,7 @@ namespace HambotV2.Llm
             }
         }
 
-        private void RecordActivity(ulong guildId, ulong channelId, DateTimeOffset now)
+        private void RecordActivity(ulong guildId, ulong channelId, DateTimeOffset now, LlmChatSettings chat)
         {
             GuildState state = _guilds.GetOrAdd(guildId, _ => new GuildState { Day = DateOnly.FromDateTime(now.UtcDateTime) });
             lock (state.ActivityLock)
@@ -340,14 +366,14 @@ namespace HambotV2.Llm
             var timestamps = _activity.GetOrAdd((guildId, channelId), _ => new List<DateTimeOffset>());
             lock (timestamps)
             {
-                PruneActivity(timestamps, now);
+                PruneActivity(timestamps, now, chat.ActivityWindowMinutes);
                 timestamps.Add(now);
             }
         }
 
-        private void PruneActivity(List<DateTimeOffset> timestamps, DateTimeOffset now)
+        private static void PruneActivity(List<DateTimeOffset> timestamps, DateTimeOffset now, int activityWindowMinutes)
         {
-            DateTimeOffset cutoff = now - TimeSpan.FromMinutes(_settings.Chat.ActivityWindowMinutes);
+            DateTimeOffset cutoff = now - TimeSpan.FromMinutes(activityWindowMinutes);
             int stale = 0;
             while (stale < timestamps.Count && timestamps[stale] < cutoff)
                 stale++;
@@ -355,88 +381,88 @@ namespace HambotV2.Llm
                 timestamps.RemoveRange(0, stale);
         }
 
-        private (int InWindow, int InBurst) ActivityCounts(ulong guildId, ulong channelId, DateTimeOffset now)
+        private (int InWindow, int InBurst) ActivityCounts(ulong guildId, ulong channelId, DateTimeOffset now, LlmChatSettings chat)
         {
             var timestamps = _activity.GetOrAdd((guildId, channelId), _ => new List<DateTimeOffset>());
             lock (timestamps)
             {
-                PruneActivity(timestamps, now);
-                DateTimeOffset burstCutoff = now - TimeSpan.FromMinutes(_settings.Chat.BurstWindowMinutes);
+                PruneActivity(timestamps, now, chat.ActivityWindowMinutes);
+                DateTimeOffset burstCutoff = now - TimeSpan.FromMinutes(chat.BurstWindowMinutes);
                 return (timestamps.Count, timestamps.Count(at => at >= burstCutoff));
             }
         }
 
-        private double ActivityMultiplier(int inWindow, int inBurst)
+        private double ActivityMultiplier(LlmChatSettings chat, int inWindow, int inBurst)
         {
-            if (inBurst >= _settings.Chat.BurstMessages)
+            if (inBurst >= chat.BurstMessages)
                 return HotMultiplier;
             return inWindow >= HotThreshold ? HotMultiplier : inWindow >= QuietThreshold ? NormalMultiplier : QuietMultiplier;
         }
 
-        /// <summary>Hard bounds (FR-177), all checked before the roll: the global gate state, the per-guild daily cap, the message/minute cadence, and the channel cooldown.</summary>
-        private bool PassesHardBounds(GuildState state, ulong channelId, DateTimeOffset now, int? dailyCapOverride)
+        /// <summary>Hard bounds, all checked before the roll: the global gate state, the per-guild daily cap, the message/minute cadence, and the channel cooldown — all knobs from the guild's effective settings.</summary>
+        private bool PassesHardBounds(GuildState state, ulong channelId, DateTimeOffset now, LlmChatSettings chat)
         {
             if (!_gate.IsConfigured || _gate.KillSwitchActive || _gate.BudgetExhausted)
                 return false;
 
             RollDay(state, now);
-            int cap = dailyCapOverride ?? _settings.Chat.DefaultDailyReplyCap;
+            int cap = chat.DefaultDailyReplyCap;
             if (cap > 0 && state.RepliesToday >= cap)
                 return false;
 
             if (state.LastReplyAtUtc is { } lastReply)
             {
-                if (state.MessagesSeen - state.MessagesAtLastReply < _settings.Chat.MinMessagesBetweenReplies)
+                if (state.MessagesSeen - state.MessagesAtLastReply < chat.MinMessagesBetweenReplies)
                     return false;
-                if (now - lastReply < TimeSpan.FromMinutes(_settings.Chat.MinMinutesBetweenReplies))
+                if (now - lastReply < TimeSpan.FromMinutes(chat.MinMinutesBetweenReplies))
                     return false;
             }
 
             if (state.LastReplyAtByChannelUtc.TryGetValue(channelId, out DateTimeOffset lastInChannel)
-                && now - lastInChannel < TimeSpan.FromMinutes(_settings.Chat.ChannelCooldownMinutes))
+                && now - lastInChannel < TimeSpan.FromMinutes(chat.ChannelCooldownMinutes))
                 return false;
 
             return true;
         }
 
-        /// <summary>Bounds + one uniform roll (FR-176), then the serialized run.</summary>
-        internal async Task EvaluateAndRunAsync(ulong guildId, IMessageChannel channel, IMessage? triggeringMessage, TriggerKind kind, ulong? authorId, int? dailyCap, CancellationToken cancellationToken = default)
+        /// <summary>Bounds + one uniform roll, then the serialized run. The knobs come from the guild's effective settings (config defaults + per-guild overrides).</summary>
+        internal async Task EvaluateAndRunAsync(ulong guildId, IMessageChannel channel, IMessage? triggeringMessage, TriggerKind kind, ulong? authorId, LlmChatSettings chat, CancellationToken cancellationToken = default)
         {
             DateTimeOffset now = _timeProvider.GetUtcNow();
             GuildState state = _guilds.GetOrAdd(guildId, _ => new GuildState { Day = DateOnly.FromDateTime(now.UtcDateTime) });
 
-            if (!PassesHardBounds(state, channel.Id, now, dailyCap))
+            if (!PassesHardBounds(state, channel.Id, now, chat))
                 return;
 
-            var (inWindow, inBurst) = ActivityCounts(guildId, channel.Id, now);
-            double probability = BaseProbability(kind) * ActivityMultiplier(inWindow, inBurst);
+            var (inWindow, inBurst) = ActivityCounts(guildId, channel.Id, now, chat);
+            double probability = BaseProbability(chat, kind) * ActivityMultiplier(chat, inWindow, inBurst);
             if (kind != TriggerKind.Periodic)
             {
                 if (triggeringMessage?.Content.TrimEnd().EndsWith('?') == true)
-                    probability *= _settings.Chat.QuestionBoost;
+                    probability *= chat.QuestionBoost;
                 if (authorId is { } author
                     && state.LastReplyToAuthorAtUtc.TryGetValue(author, out DateTimeOffset lastToAuthor)
-                    && now - lastToAuthor <= TimeSpan.FromMinutes(_settings.Chat.AuthorRotationMinutes))
-                    probability *= _settings.Chat.AuthorRotationFactor;
+                    && now - lastToAuthor <= TimeSpan.FromMinutes(chat.AuthorRotationMinutes))
+                    probability *= chat.AuthorRotationFactor;
             }
-            probability = Math.Min(probability, _settings.Chat.MaxProbability);
+            probability = Math.Min(probability, chat.MaxProbability);
 
             // One uniform random roll per candidate; a trigger never guarantees a message.
             if (_random() >= probability)
                 return;
 
-            await RunCandidateAsync(guildId, channel, triggeringMessage, kind, authorId, dailyCap, cancellationToken);
+            await RunCandidateAsync(guildId, channel, triggeringMessage, kind, authorId, chat, cancellationToken);
         }
 
-        private double BaseProbability(TriggerKind kind) => kind switch
+        private static double BaseProbability(LlmChatSettings chat, TriggerKind kind) => kind switch
         {
-            TriggerKind.Mention => _settings.Chat.MentionProbability,
-            TriggerKind.Keyword => _settings.Chat.KeywordProbability,
-            _ => _settings.Chat.PeriodicProbability
+            TriggerKind.Mention => chat.MentionProbability,
+            TriggerKind.Keyword => chat.KeywordProbability,
+            _ => chat.PeriodicProbability
         };
 
-        /// <summary>The run path (FR-173/181), serialized per guild: gate → prompt → client → validation → send. Nothing is ever retried for the candidate, and nothing crashes the bot.</summary>
-        private async Task RunCandidateAsync(ulong guildId, IMessageChannel channel, IMessage? triggeringMessage, TriggerKind kind, ulong? authorId, int? dailyCap, CancellationToken cancellationToken)
+        /// <summary>The run path, serialized per guild: gate → prompt → client → validation → send. Nothing is ever retried for the candidate, and nothing crashes the bot.</summary>
+        private async Task RunCandidateAsync(ulong guildId, IMessageChannel channel, IMessage? triggeringMessage, TriggerKind kind, ulong? authorId, LlmChatSettings chat, CancellationToken cancellationToken)
         {
             GuildState state = _guilds.GetOrAdd(guildId, _ => new GuildState { Day = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime) });
             await state.RunLock.WaitAsync(cancellationToken);
@@ -445,7 +471,7 @@ namespace HambotV2.Llm
                 DateTimeOffset now = _timeProvider.GetUtcNow();
 
                 // Serialized re-check of the cheap bounds, so two candidates that both rolled pass cannot both post.
-                if (!PassesHardBounds(state, channel.Id, now, dailyCap))
+                if (!PassesHardBounds(state, channel.Id, now, chat))
                     return;
 
                 string? context;
@@ -456,7 +482,7 @@ namespace HambotV2.Llm
                     // The guild-scoped persona chain (guild override → global override → config → seed).
                     persona = LlmPersona.ResolveEffective(database, guildId, _settings);
                 }
-                context = await BuildContextAsync(channel, triggeringMessage, cancellationToken);
+                context = await BuildContextAsync(channel, triggeringMessage, chat, cancellationToken);
 
                 var input = new LlmPromptInput(persona, _botName, BotVersion.Current, _timeProvider.GetUtcNow(), context, LlmSurface.Chat);
                 LlmResponse? response = await _gate.ChatAsync("chat", _promptBuilder.Build(input), cancellationToken);
@@ -500,8 +526,8 @@ namespace HambotV2.Llm
             }
         }
 
-        /// <summary>FR-178 context: the triggering message plus the newest <c>Llm:Chat:ContextMessages</c> of the same channel via REST, newest-first through the shared formatter, bot lines marked. A REST failure degrades to the triggering message only — it never fails the run.</summary>
-        private async Task<string?> BuildContextAsync(IMessageChannel channel, IMessage? triggeringMessage, CancellationToken cancellationToken)
+        /// <summary>Context: the triggering message plus the newest <c>ContextMessages</c> of the same channel via REST, newest-first through the shared formatter, bot lines marked. A REST failure degrades to the triggering message only — it never fails the run.</summary>
+        private async Task<string?> BuildContextAsync(IMessageChannel channel, IMessage? triggeringMessage, LlmChatSettings chat, CancellationToken cancellationToken)
         {
             ulong botId = _gateway.BotUserId ?? 0;
             var lines = new List<(DateTimeOffset At, string Author, string Text, bool IsBot)>();
@@ -510,7 +536,7 @@ namespace HambotV2.Llm
 
             try
             {
-                await foreach (IReadOnlyCollection<IMessage> page in channel.GetMessagesAsync(_settings.Chat.ContextMessages, CacheMode.AllowDownload, new RequestOptions { CancelToken = cancellationToken }).ConfigureAwait(false))
+                await foreach (IReadOnlyCollection<IMessage> page in channel.GetMessagesAsync(chat.ContextMessages, CacheMode.AllowDownload, new RequestOptions { CancelToken = cancellationToken }).ConfigureAwait(false))
                 {
                     foreach (IMessage message in page)
                     {
@@ -527,7 +553,7 @@ namespace HambotV2.Llm
             }
 
             lines.Sort(static (a, b) => b.At.CompareTo(a.At));
-            int maxMessages = _settings.Chat.ContextMessages + (triggeringMessage is null ? 0 : 1);
+            int maxMessages = chat.ContextMessages + (triggeringMessage is null ? 0 : 1);
             return ChatContextFormatter.Format(lines, maxMessages, _settings.ChatContextMaxCharacters, _settings.ChatContextMaxAgeHours, _timeProvider.GetUtcNow());
         }
 

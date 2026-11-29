@@ -24,5 +24,23 @@ namespace HambotV2.Commands.LlmCommands
         }
 
         public static string SurfaceLabel(LlmSurface surface) => surface == LlmSurface.Presence ? "Presence" : "Bio";
+
+        /// <summary>
+        /// Parses the comma-separated keyword list of the keyword add/remove commands: entries are
+        /// trimmed and lowercased, empty entries and duplicates dropped. Null when nothing remains.
+        /// Commas separate entries, so a keyword cannot contain a comma; multi-word keywords are fine.
+        /// </summary>
+        public static List<string>? ParseKeywordList(string? joined)
+        {
+            if (joined is null)
+                return null;
+
+            List<string> keywords = joined
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(keyword => string.Join(' ', keyword.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant())
+                .Distinct()
+                .ToList();
+            return keywords.Count > 0 ? keywords : null;
+        }
     }
 }

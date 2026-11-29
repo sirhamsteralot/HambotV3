@@ -125,6 +125,25 @@ namespace HambotV2.Migrations
                     b.ToTable("GuildLlmChannels");
                 });
 
+            modelBuilder.Entity("HambotV2.Connections.DatabaseContext+GuildLlmChatSetting", b =>
+                {
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("GuildId", "Key");
+
+                    b.ToTable("GuildLlmChatSettings");
+                });
+
             modelBuilder.Entity("HambotV2.Connections.DatabaseContext+GuildLlmKeyword", b =>
                 {
                     b.Property<decimal>("GuildId")
