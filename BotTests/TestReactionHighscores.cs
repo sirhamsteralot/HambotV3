@@ -85,6 +85,7 @@ namespace BotTests
         {
             public Dictionary<ulong, FakeChannel> Channels { get; } = new();
             public Dictionary<ulong, string> UserNames { get; } = new();
+            public Dictionary<ulong, string> RestUserNames { get; } = new(); // the REST fallback behind a cache miss
             public HashSet<ulong> BotUsers { get; } = new();
             public HashSet<(ulong Guild, ulong Emoji)> GuildEmojis { get; } = new();
             public Dictionary<(ulong Channel, ulong Message), ReactionMessageSnapshot?> FetchResults { get; } = new();
@@ -103,7 +104,9 @@ namespace BotTests
             public IMessageChannel? GetChannel(ulong channelId) =>
                 Channels.TryGetValue(channelId, out FakeChannel? channel) ? channel.Mock.Object : null;
 
-            public string? GetUserName(ulong userId) => UserNames.TryGetValue(userId, out string? name) ? name : null;
+            public Task<string?> GetUserNameAsync(ulong userId, CancellationToken cancellationToken = default) =>
+                Task.FromResult(UserNames.TryGetValue(userId, out string? name) ? name
+                    : RestUserNames.TryGetValue(userId, out string? restName) ? restName : null);
 
             public Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default) =>
                 Task.FromResult(BotUsers.Contains(userId));
@@ -792,6 +795,22 @@ namespace BotTests
             await list.ExecuteCommand(DiscordTestDoubles.CreateDirectMessage("!reactiontracklist", 60, sent).Object,
                 DiscordTestDoubles.CreateContext(h.Database, guildId: null));
             StringAssert.Contains(sent[0], "only available in servers");
+        }
+
+        [TestMethod]
+        public async Task AuthorName_FallsBackToRest_WhenNotCached()
+        {
+            var h = new Harness();
+            h.Track();
+            var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
+            h.SetChannels(boardChannel: null);
+            const ulong UncachedAuthor = 77;
+            h.Gateway.RestUserNames[UncachedAuthor] = "rest-resolved-name"; // not in the cache, resolvable via REST
+
+            await h.Service.HandleReactionAsync(h.Add(authorId: UncachedAuthor, reactor: 60));
+
+            StringAssert.Contains(announcement.Sends[0].Content, "rest-resolved-name");
+            Assert.IsFalse(announcement.Sends[0].Content.Contains("unknown user", StringComparison.Ordinal));
         }
 
         [TestMethod]

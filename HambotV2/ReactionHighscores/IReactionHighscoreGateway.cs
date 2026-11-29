@@ -30,8 +30,8 @@ namespace HambotV2.ReactionHighscores
         /// <summary>The channel to post into, or null when it is gone or not a message channel.</summary>
         IMessageChannel? GetChannel(ulong channelId);
 
-        /// <summary>A user's current display name for rendering (never a mention); null when unresolvable.</summary>
-        string? GetUserName(ulong userId);
+        /// <summary>A user's current display name for rendering (never a mention) — cache first, one bounded REST fetch on a miss; null when unresolvable.</summary>
+        Task<string?> GetUserNameAsync(ulong userId, CancellationToken cancellationToken = default);
 
         /// <summary>Whether the user is a bot (cache first, one bounded REST fetch on a miss) — bot reactors never score.</summary>
         Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default);
@@ -86,7 +86,22 @@ namespace HambotV2.ReactionHighscores
 
         public IMessageChannel? GetChannel(ulong channelId) => _client.GetChannel(channelId) as IMessageChannel;
 
-        public string? GetUserName(ulong userId) => _client.GetUser(userId)?.Username;
+        public async Task<string?> GetUserNameAsync(ulong userId, CancellationToken cancellationToken = default)
+        {
+            IUser? user = _client.GetUser(userId);
+            if (user is null)
+            {
+                try
+                {
+                    user = await _client.GetUserAsync(userId, new RequestOptions { CancelToken = cancellationToken, Timeout = 10000 });
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+            return user.Username;
+        }
 
         public async Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default)
         {

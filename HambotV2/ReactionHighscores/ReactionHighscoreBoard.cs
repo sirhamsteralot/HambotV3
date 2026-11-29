@@ -19,17 +19,25 @@ namespace HambotV2.ReactionHighscores
             $"{emojiDisplay} New highscore: **{peak}** — {JumpLink(guildId, channelId, messageId)} by {authorName}";
 
         /// <summary>One board section per tracked emoji group: the top entries by peak, ranked. The display emoji is the group's canonical key when it renders in the posting guild, else the best alias.</summary>
-        public static string RenderBoard(ulong guildId, IReadOnlyList<(string Canonical, string Display)> groups, IReadOnlyDictionary<string, IReadOnlyList<BoardEntry>> entriesByEmoji, Func<ulong, string> authorName, int topCount) =>
-            string.Join("\n", groups.Select(group =>
+        public static async Task<string> RenderBoardAsync(ulong guildId, IReadOnlyList<(string Canonical, string Display)> groups, IReadOnlyDictionary<string, IReadOnlyList<BoardEntry>> entriesByEmoji, Func<ulong, Task<string>> authorName, int topCount)
+        {
+            var sections = new List<string>();
+            foreach ((string canonical, string display) in groups)
             {
-                string header = $"**{group.Display} highscores**";
-                IReadOnlyList<BoardEntry> entries = entriesByEmoji.TryGetValue(group.Canonical, out IReadOnlyList<BoardEntry>? list) ? list : [];
+                string header = $"**{display} highscores**";
+                IReadOnlyList<BoardEntry> entries = entriesByEmoji.TryGetValue(canonical, out IReadOnlyList<BoardEntry>? list) ? list : [];
                 if (entries.Count == 0)
-                    return $"{header}\nNo scores yet.";
+                {
+                    sections.Add($"{header}\nNo scores yet.");
+                    continue;
+                }
 
-                var lines = entries.Take(topCount).Select((entry, index) =>
-                    $"{index + 1}. **{entry.Peak}** — {JumpLink(guildId, entry.ChannelId, entry.MessageId)} by {authorName(entry.AuthorId)}");
-                return $"{header}\n{string.Join('\n', lines)}";
-            }));
+                var lines = new List<string>();
+                foreach ((BoardEntry entry, int index) in entries.Take(topCount).Select((entry, index) => (entry, index)))
+                    lines.Add($"{index + 1}. **{entry.Peak}** — {JumpLink(guildId, entry.ChannelId, entry.MessageId)} by {await authorName(entry.AuthorId)}");
+                sections.Add($"{header}\n{string.Join('\n', lines)}");
+            }
+            return string.Join("\n", sections);
+        }
     }
 }
