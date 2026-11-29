@@ -225,7 +225,7 @@ namespace HambotV2.ReactionHighscores
                 // One post per topscore message: a new peak edits the existing post in place, never reposts.
                 string content = ReactionHighscoreBoard.RenderAnnouncement(
                     displayEmoji, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
-                    await AuthorNameAsync(highscore.AuthorId, cancellationToken));
+                    await AuthorNameAsync(reaction.GuildId, highscore.AuthorId, cancellationToken));
                 SchedulePostEdit(AnnouncementKey(reaction.GuildId, canonicalKey, reaction.MessageId), announcementChannelId, existingPostId, content,
                     newPostId => StoreAnnouncementPostIdAsync(reaction.GuildId, canonicalKey, reaction.MessageId, newPostId));
             }
@@ -234,7 +234,7 @@ namespace HambotV2.ReactionHighscores
                 // First lead of this message: create its one announcement post.
                 string content = ReactionHighscoreBoard.RenderAnnouncement(
                     displayEmoji, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
-                    await AuthorNameAsync(highscore.AuthorId, cancellationToken));
+                    await AuthorNameAsync(reaction.GuildId, highscore.AuthorId, cancellationToken));
                 ulong? newPostId = await SendToChannelAsync(channelId, content, cancellationToken);
                 if (newPostId is not null)
                 {
@@ -332,7 +332,7 @@ namespace HambotV2.ReactionHighscores
             // Resolve each author once per render (cache-first, bounded REST fallback in the seam).
             var names = new Dictionary<ulong, string>();
             foreach (ulong authorId in entriesByEmoji.Values.SelectMany(entries => entries).Select(entry => entry.AuthorId).Distinct())
-                names[authorId] = await AuthorNameAsync(authorId, cancellationToken);
+                names[authorId] = await AuthorNameAsync(guildId, authorId, cancellationToken);
 
             return await ReactionHighscoreBoard.RenderBoardAsync(guildId, groups, entriesByEmoji, id => Task.FromResult(names[id]), topCount);
         }
@@ -367,8 +367,8 @@ namespace HambotV2.ReactionHighscores
             return groupKey ?? emojiKey;
         }
 
-        private async Task<string> AuthorNameAsync(ulong userId, CancellationToken cancellationToken = default) =>
-            await _gateway.GetUserNameAsync(userId, cancellationToken) ?? "unknown user";
+        private async Task<string> AuthorNameAsync(ulong guildId, ulong userId, CancellationToken cancellationToken = default) =>
+            await _gateway.GetDisplayNameAsync(guildId, userId, cancellationToken) ?? "unknown user";
 
         private static string AnnouncementKey(ulong guildId, string emojiKey, ulong messageId) => $"ann:{guildId}:{emojiKey}:{messageId}";
         private static string BoardKey(ulong guildId) => $"board:{guildId}";

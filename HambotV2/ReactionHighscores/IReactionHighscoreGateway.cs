@@ -30,8 +30,12 @@ namespace HambotV2.ReactionHighscores
         /// <summary>The channel to post into, or null when it is gone or not a message channel.</summary>
         IMessageChannel? GetChannel(ulong channelId);
 
-        /// <summary>A user's current display name for rendering (never a mention) — cache first, one bounded REST fetch on a miss; null when unresolvable.</summary>
-        Task<string?> GetUserNameAsync(ulong userId, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// A user's display name in a guild for rendering (never a mention): the guild nickname with the username
+        /// after it — <c>nickname (username)</c> — or just the username when no nickname is set. Cache first,
+        /// one bounded REST fetch on a miss; null when unresolvable.
+        /// </summary>
+        Task<string?> GetDisplayNameAsync(ulong guildId, ulong userId, CancellationToken cancellationToken = default);
 
         /// <summary>Whether the user is a bot (cache first, one bounded REST fetch on a miss) — bot reactors never score.</summary>
         Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default);
@@ -86,8 +90,25 @@ namespace HambotV2.ReactionHighscores
 
         public IMessageChannel? GetChannel(ulong channelId) => _client.GetChannel(channelId) as IMessageChannel;
 
-        public async Task<string?> GetUserNameAsync(ulong userId, CancellationToken cancellationToken = default)
+        public async Task<string?> GetDisplayNameAsync(ulong guildId, ulong userId, CancellationToken cancellationToken = default)
         {
+            IGuild? guild = _client.GetGuild(guildId);
+            IGuildUser? guildUser = (guild as SocketGuild)?.GetUser(userId); // cache-only lookup
+            if (guildUser is null && guild is not null)
+            {
+                try
+                {
+                    guildUser = await guild.GetUserAsync(userId, CacheMode.AllowDownload, new RequestOptions { CancelToken = cancellationToken, Timeout = 10000 });
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+            if (guildUser is not null)
+                return guildUser.Nickname is not null ? $"{guildUser.Nickname} ({guildUser.Username})" : guildUser.Username;
+
+            // No guild context (should not happen for guild events): fall back to the global username.
             IUser? user = _client.GetUser(userId);
             if (user is null)
             {
