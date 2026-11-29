@@ -41,7 +41,7 @@ namespace BotTests
             public HashSet<ulong> DeletedPosts { get; } = new();
             public Mock<IMessageChannel> Mock { get; }
             private readonly Dictionary<ulong, Mock<IUserMessage>> _posts = new();
-            private ulong _nextPostId = 1000;
+            private static ulong _nextPostId = 1000; // shared so post ids are unique across fake channels
 
             public FakeChannel(ulong id)
             {
@@ -587,6 +587,36 @@ namespace BotTests
             await DiscordTestDoubles.AdvanceUntilAsync(h.Time, () => board.Sends.Count == 2, TimeSpan.FromSeconds(5));
 
             Assert.AreEqual(2, board.Sends.Count, "The deleted post is re-created once.");
+            Assert.AreNotEqual(originalPostId, h.Database.GuildSettings.Single().ReactionHighscoreBoardMessageId);
+        }
+
+        [TestMethod]
+        public async Task BoardChannelSwitch_PostsFreshBoardInNewChannel()
+        {
+            var h = new Harness();
+            h.Track();
+            var board = h.Gateway.AddChannel(BoardChannelId);
+            var other = h.Gateway.AddChannel(13);
+            h.SetChannels(announcementChannel: null);
+
+            var sent = new List<string>();
+            var context = DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999);
+            var lookup = new Mock<IGuildChannelLookup>();
+            lookup.Setup(l => l.IsTextChannelOf(GuildId, BoardChannelId)).Returns(true);
+            lookup.Setup(l => l.IsTextChannelOf(GuildId, 13UL)).Returns(true);
+            var command = new ReactionHighscoreBoardCommand(lookup.Object, h.Service);
+
+            await command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscoreboard <#12>", 60, 999, sent).Object, context);
+            Assert.AreEqual(1, board.Sends.Count);
+            ulong originalPostId = h.Database.GuildSettings.Single().ReactionHighscoreBoardMessageId!.Value;
+
+            // Delete the post, then switch channels: a fresh post is created in the new channel.
+            board.DeletedPosts.Add(originalPostId);
+            await command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscoreboard <#13>", 60, 999, sent).Object, context);
+
+            Assert.AreEqual(13UL, h.Database.GuildSettings.Single().ReactionHighscoreBoardChannelId);
+            Assert.AreEqual(1, other.Sends.Count, "A new board post is created in the new channel.");
+            StringAssert.Contains(other.Sends[0].Content, "🔥 highscores");
             Assert.AreNotEqual(originalPostId, h.Database.GuildSettings.Single().ReactionHighscoreBoardMessageId);
         }
 

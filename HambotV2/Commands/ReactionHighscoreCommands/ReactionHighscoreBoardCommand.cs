@@ -79,11 +79,14 @@ namespace HambotV2.Commands.ReactionHighscoreCommands
                 return;
             }
 
+            // A stored post id belongs to the old channel — switching channels starts a fresh post there.
+            if (setting.ReactionHighscoreBoardChannelId != channelId)
+                setting.ReactionHighscoreBoardMessageId = null;
             setting.ReactionHighscoreBoardChannelId = channelId;
             await context.DbContext.SaveChangesAsync();
             await message.Channel.SendMessageAsync($"The permanent highscore board post will live in <#{channelId}>.");
 
-            // Create the post now (once); later board changes edit it in place.
+            // Create the post now (once per channel); later board changes edit it in place.
             if (_service is not null)
                 await _service.RenderBoardAsync(guildId);
         }

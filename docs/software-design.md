@@ -830,7 +830,7 @@ guild message ──ReactionAdded / ReactionRemoved──► ReactionHighscoreSe
 | `reactiontracklist` / `reactiontrackclear` | 2 | yes | List the groups with their aliases / clear everything (FR-223). |
 | `reactionhighscoreignore <message-id|list|clear>` | 2 | yes | Excluded-message set; cap `MaxExcludedMessagesPerGuild`; suppression, not deletion (FR-220). |
 | `reactionhighscorechannel <#channel|off>` | 2 | yes | Announcement channel (FR-221/223). |
-| `reactionhighscoreboard <#channel|off>` | 2 | yes | Permanent-post channel (FR-224). |
+| `reactionhighscoreboard <#channel|off>` | 2 | yes | Permanent-post channel (FR-224); setting it creates the post once, switching to a different channel posts a fresh board there, `off` leaves the existing post untouched. |
 
 - **DI** — `ReactionHighscoresSettings` record parsed once from `ReactionHighscores:*` (the `LinkFixSettings` shape, §4); `IReactionHighscoreGateway` + `DiscordReactionHighscoreGateway` over the shared client; `ReactionHighscoreService` attached by `DiscordClient` (intake handlers + scoring/trigger/posting; fresh-scoped `IDatabaseContext` per event, the per-message pattern); deferred edits are scheduled via the injected `TimeProvider`. All types `internal`.
 - **Config** — the §4 row; compose `REACTIONHIGHSCORES_*` → `ReactionHighscores__*`; absent/invalid → defaults. The channels and the tracked/excluded sets are runtime state (the commands above), never configuration.
