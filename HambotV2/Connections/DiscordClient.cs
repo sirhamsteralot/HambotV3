@@ -1,6 +1,7 @@
 using Discord;
 using Discord.WebSocket;
 using HambotV2.Commands;
+using HambotV2.Llm;
 using HambotV2.LinkFix;
 using HambotV2.ReactionHighscores;
 using HambotV2.SlashCommands;
@@ -17,10 +18,11 @@ namespace HambotV2.Connections
         private readonly ButtonPaginationService _buttonPaginationService;
         private readonly EmbedLinkRepostService _embedLinkRepostService;
         private readonly ReactionHighscoreService _reactionHighscoreService;
+        private readonly ChatParticipationService _chatParticipationService;
         private readonly string _logFormat;
         private readonly DiscordSocketClient _client;
 
-        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, ReactionHighscoreService reactionHighscoreService, DiscordSocketClient client)
+        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, ReactionHighscoreService reactionHighscoreService, ChatParticipationService chatParticipationService, DiscordSocketClient client)
         {
             _logger = logger;
             _configuration = configuration;
@@ -30,6 +32,7 @@ namespace HambotV2.Connections
             _buttonPaginationService = buttonPaginationService;
             _embedLinkRepostService = embedLinkRepostService;
             _reactionHighscoreService = reactionHighscoreService;
+            _chatParticipationService = chatParticipationService;
             _logFormat = configuration["BotConfiguration:LogFormat"]!;
             // The client comes from DI (shared with ReminderDmSender, container-owned);
             // its gateway intents are configured once at the composition root.
@@ -61,6 +64,11 @@ namespace HambotV2.Connections
             // Reaction highscores: unconditional too — the per-guild tracked-emoji set is checked per
             // event, so a guild that tracks nothing costs one database read only for matching emojis.
             _reactionHighscoreService.Attach(_client);
+
+            // Chat participation: unconditional — the per-guild opt-in is checked per message, so a
+            // guild that never enabled it costs one database read; without an Llm:ApiKey the
+            // service's handlers no-op through the gate.
+            _chatParticipationService.Attach();
 
             await _client.LoginAsync(TokenType.Bot, _configuration["Secrets:BotToken"]);
             await _client.StartAsync();

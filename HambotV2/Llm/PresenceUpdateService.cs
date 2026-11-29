@@ -7,7 +7,7 @@ namespace HambotV2.Llm
     /// <summary>
     /// The opt-in LLM loop: on each job's interval tick it builds the prompt (persona resolved per the
     /// chain in <see cref="LlmPersona"/>, chat context from every guild that opted in via
-    /// <c>!llmchat on</c>), calls the model through
+    /// <c>!llmcontext on</c>), calls the model through
     /// the gate, validates the output per surface, and applies it via the presence service. Presence
     /// and bio run on their own cadences (<c>Llm:PresenceUpdates:IntervalMinutes</c> /
     /// <c>Llm:BioUpdates:IntervalMinutes</c>); <see cref="UpdateAsync"/> triggers a surface manually

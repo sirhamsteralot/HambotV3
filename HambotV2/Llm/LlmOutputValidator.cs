@@ -24,5 +24,15 @@ namespace HambotV2.Llm
             value = (output ?? string.Empty).Trim();
             return value.Length > 0 && value.Length <= ProfileLimits.MaxBioLength;
         }
+
+        /// <summary>Discord's channel-message length limit.</summary>
+        public const int MaxChannelMessageLength = 2000;
+
+        /// <summary>Channel message (chat participation reply): non-empty, at most 2000 characters, single message, line breaks allowed.</summary>
+        public static bool TryValidateChannelMessage(string? output, out string value)
+        {
+            value = (output ?? string.Empty).Trim();
+            return value.Length > 0 && value.Length <= MaxChannelMessageLength;
+        }
     }
 }

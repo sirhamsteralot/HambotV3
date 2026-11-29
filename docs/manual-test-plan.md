@@ -28,6 +28,12 @@ Run against a **test deployment**: a second Discord application (own token), a t
    LLM_PERSONA=
    LLM_CHAT_CONTEXT_MAX_MESSAGES=
    LLM_CHAT_CONTEXT_MAX_CHARACTERS=
+   # Optional, for §16.23–16.30 (chat participation) — knobs under LLM_CHAT_* map to Llm:Chat:* (defaults in appsettings.json):
+   LLM_CHAT_CHECK_INTERVAL_MINUTES=
+   LLM_CHAT_MENTION_PROBABILITY=
+   LLM_CHAT_KEYWORD_PROBABILITY=
+   LLM_CHAT_PERIODIC_PROBABILITY=
+   LLM_CHAT_DEFAULT_DAILY_REPLY_CAP=
    ```
 
 4. `docker compose up -d --build`; verify startup: `Bot version:`, `Database migrations applied successfully`, `Initializing Discord connection...`, `Gateway: Ready`.
@@ -263,6 +269,14 @@ Opt-in (design §3.12): set `LLM_API_KEY=<Mistral API key>` and the job flags in
 | 16.20 | `!llmcontext on`, `!llmchannels add <#general>`, post distinctive messages in #general and in another channel, run `!llmupdate`; then `!llmchannels`, `!llmchannels remove <#general>`, `!llmchannels clear`, and `!llmchannels add <foreign-channel-id>` | Show: "all readable channels" when empty, the list otherwise; the update stays generic (never quotes chat, logs contain none of it); a foreign or non-text channel id is rejected ("not a text channel of this server"); remove/clear restore all-readable behavior. |
 | 16.21 | `!llminterval presence 1` with the presence job on; `!llmstatus`; `!llminterval presence 0`; `!llminterval banana 5`; `!llminterval presence reset`; `docker compose restart bot`, `!llmstatus` | Set confirms "1 min" and applies from the next tick (watch the cadence + status shows "every 1 min, runtime"); 0 and a bad surface are usage errors changing nothing; reset restores the configured interval; after the restart the configured interval is back (in-memory override gone). |
 | 16.22 | In the test server, an admin (tier 2) runs `!llmstatus` and `!llmcontext on`; a tier-0 user runs `!model` | `!llmstatus` is permission-denied (bot-owner tier 4, enforced by the pipeline per command, FR-168); `!llmcontext on` works (admin tier); `!model` is permission-denied for tier 0. |
+| 16.23 | `!llmreply` / `!llmreply on` / `!llmreply` / `!llmreply off` in the test server; the same in a DM; a tier-0 account runs `!llmreply on` | Show OFF (default), then ON; DM declines ("only available in servers"); tier 0 is permission-denied (admin tier). While off, no message in the server ever makes the bot reply (16.24–16.26 stay silent). |
+| 16.24 | `!llmreply on`, then `@HamBot hello` / "hey hambot" (name, incl. a one-typo variant) / a Discord reply to one of the bot's messages / `!llmkeywords add seed` then "got any seed" | Each mention/keyword message is a candidate; with `LLM_CHAT_MENTION_PROBABILITY=1`, `LLM_CHAT_KEYWORD_PROBABILITY=1`, `LLM_CHAT_MAX_PROBABILITY=1` every candidate replies once the hard bounds pass: one plain message in the same channel, in persona, ≤ 2000 chars, **no mentions** (also try `@everyone` bait in the trigger — the reply never pings). Command invocations (`!quote …hambot`), bot/webhook messages, DMs, and non-allowlisted channels never trigger. |
+| 16.25 | `!llmchannels add <#general>` with participation on; mention the bot in another channel, then in #general | No reply outside #general; the reply lands in #general. `!llmchannels clear` restores all-readable. |
+| 16.26 | Periodic trigger: `LLM_CHAT_CHECK_INTERVAL_MINUTES=1`, `LLM_CHAT_PERIODIC_PROBABILITY=1`, post a few plain messages in #general, wait ~2 min | A participation reply appears in #general without any mention (activity-scaled, still bounded by cadence/cap/budget); `!llmstatus` shows the `chat` feature row with rising requests/tokens. |
+| 16.27 | Hard bounds: `LLM_CHAT_MIN_MESSAGES_BETWEEN_REPLIES=10`, `LLM_CHAT_MIN_MINUTES_BETWEEN_REPLIES=30`, `LLM_CHAT_CHANNEL_COOLDOWN_MINUTES=10`, probabilities 1; mention repeatedly | Only the first candidate replies; later mentions within 10 messages / 30 minutes / the same channel's 10-minute cooldown do not. Another channel is not cooled down. |
+| 16.28 | `!llmreplycap 1`, mention twice (bounds passed), `!llmreplycap`, `!llmreplycap 0`, `!llmreplycap reset`, `!llmreplycap -1` | Cap 1: only one reply per UTC day; show reports "1 (server override)"; 0 = unlimited replies; reset restores "20 (configured default)"; -1 is a usage error. After midnight UTC the cap counts again. |
+| 16.29 | `!llmkeywords` / `!llmkeywords add Hamster` / `!llmkeywords` / `!llmkeywords add hamster` / `!llmkeywords remove banana` / `!llmkeywords remove hamster` / `!llmkeywords clear`; a >100-char keyword | List empty → `hamster` added (stored lowercase) → dupe rejected → remove of an unconfigured keyword rejected → clear empties; overlong keyword rejected naming the 100-char limit; changes apply from the next message, no restart. |
+| 16.30 | With participation on, trigger a reply, then check `docker compose logs bot` and the database; `!llmswitch off`, mention again; `LLM_DAILY_REQUEST_BUDGET=1` restart | The reply log line carries guild/channel/kind/tokens — never message content; no message content is stored (only `GuildSetting`/`GuildLlmKeyword` rows) or logged. Kill switch on or budget exhausted: no call, no reply, `!llmstatus` counts no new failure for the refusal; a wrong API key instead counts consecutive failures (watchdog alerts at 3, §16.9). |
 
 ## 17. Link reposts (fixed-embed mirrors)
 

@@ -257,7 +257,7 @@ namespace BotTests
         [TestMethod]
         public void ChatFormatter_Empty_Input_Returns_Null_And_Newlines_Are_Flattened()
         {
-            Assert.IsNull(ChatContextFormatter.Format([], 20, 4000, 24, new DateTimeOffset(2026, 1, 1, 1, 0, 0, TimeSpan.Zero)));
+            Assert.IsNull(ChatContextFormatter.Format(Array.Empty<(DateTimeOffset At, string Author, string Text)>(), 20, 4000, 24, new DateTimeOffset(2026, 1, 1, 1, 0, 0, TimeSpan.Zero)));
 
             string? formatted = ChatContextFormatter.Format(
                 [(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), "u", "line one\nline two")], 20, 4000, 24, new DateTimeOffset(2026, 1, 1, 1, 0, 0, TimeSpan.Zero));
@@ -751,7 +751,7 @@ namespace BotTests
             Assert.AreEqual(PermissionTier.BotOwner, new LlmIntervalCommand().DefaultPermissionTier);
             Assert.AreEqual(PermissionTier.Admin, new ModelCommand().DefaultPermissionTier);
             Assert.AreEqual(PermissionTier.Admin, new PersonaCommand().DefaultPermissionTier);
-            Assert.AreEqual(PermissionTier.Admin, new LlmChatCommand().DefaultPermissionTier);
+            Assert.AreEqual(PermissionTier.Admin, new LlmContextCommand().DefaultPermissionTier);
             Assert.AreEqual(PermissionTier.Admin, new LlmChannelsCommand().DefaultPermissionTier);
         }
 
@@ -1097,30 +1097,30 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task LlmChatCommand_Toggles_The_Guild_Opt_In()
+        public async Task LlmContextCommand_Toggles_The_Guild_Opt_In()
         {
             var database = DiscordTestDoubles.CreateDatabase();
-            var command = new LlmChatCommand();
+            var command = new LlmContextCommand();
 
-            var show = await ExecuteAsync(command, database, "!llmchat", authorId: 200);
+            var show = await ExecuteAsync(command, database, "!llmcontext", authorId: 200);
             StringAssert.Contains(show[0], "OFF");
 
-            await ExecuteAsync(command, database, "!llmchat on", authorId: 200);
+            await ExecuteAsync(command, database, "!llmcontext on", authorId: 200);
             Assert.IsTrue(database.GuildSettings.Single(s => s.GuildId == GuildId).LlmIncludeChat);
 
-            var showAgain = await ExecuteAsync(command, database, "!llmchat", authorId: 200);
+            var showAgain = await ExecuteAsync(command, database, "!llmcontext", authorId: 200);
             StringAssert.Contains(showAgain[0], "ON");
 
-            await ExecuteAsync(command, database, "!llmchat off", authorId: 200);
+            await ExecuteAsync(command, database, "!llmcontext off", authorId: 200);
             Assert.IsFalse(database.GuildSettings.Single(s => s.GuildId == GuildId).LlmIncludeChat);
         }
 
         [TestMethod]
-        public async Task LlmChatCommand_Declines_In_Direct_Messages()
+        public async Task LlmContextCommand_Declines_In_Direct_Messages()
         {
             var database = DiscordTestDoubles.CreateDatabase();
 
-            var replies = await ExecuteAsync(new LlmChatCommand(), database, "!llmchat on", authorId: 200, directMessage: true);
+            var replies = await ExecuteAsync(new LlmContextCommand(), database, "!llmcontext on", authorId: 200, directMessage: true);
 
             StringAssert.Contains(replies[0], "only available in servers");
         }

@@ -125,6 +125,20 @@ namespace HambotV2.Migrations
                     b.ToTable("GuildLlmChannels");
                 });
 
+            modelBuilder.Entity("HambotV2.Connections.DatabaseContext+GuildLlmKeyword", b =>
+                {
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("Keyword")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("GuildId", "Keyword");
+
+                    b.ToTable("GuildLlmKeywords");
+                });
+
             modelBuilder.Entity("HambotV2.Connections.DatabaseContext+GuildSetting", b =>
                 {
                     b.Property<decimal>("GuildId")
@@ -150,6 +164,12 @@ namespace HambotV2.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("LlmIncludeChat")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("LlmReplyDailyCap")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("LlmReplyEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<int?>("OperatorAgentTier")

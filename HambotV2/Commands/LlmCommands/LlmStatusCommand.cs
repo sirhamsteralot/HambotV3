@@ -58,14 +58,15 @@ namespace HambotV2.Commands.LlmCommands
                 $"Consecutive failures: {snapshot.ConsecutiveFailures}"
             };
 
-            if (snapshot.Features.Count > 0)
-            {
-                lines.Add("Features today: " + string.Join(", ", snapshot.Features
-                    .OrderBy(entry => entry.Key)
-                    .Select(entry => $"{entry.Key}: {entry.Value.Requests} requests, {entry.Value.InputTokens} tokens in / {entry.Value.OutputTokens} out")));
-            }
+            // The chat participation feature always has a row, even before its first request.
+            var features = snapshot.Features.ToDictionary(entry => entry.Key, entry => entry.Value);
+            if (!features.ContainsKey("chat"))
+                features["chat"] = new LlmFeatureUsage(0, 0, 0);
+            lines.Add("Features today: " + string.Join(", ", features
+                .OrderBy(entry => entry.Key)
+                .Select(entry => $"{entry.Key}: {entry.Value.Requests} requests, {entry.Value.InputTokens} tokens in / {entry.Value.OutputTokens} out")));
 
-            lines.Add("Settings: model | persona [global|server] | llmchat | llmchannels (admin tier)");
+            lines.Add("Settings: model | persona [global|server] | llmcontext | llmchannels | llmreply | llmreplycap | llmkeywords (admin tier)");
 
             await message.Channel.SendMessageAsync(string.Join('\n', lines));
         }

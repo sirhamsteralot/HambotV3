@@ -192,6 +192,15 @@ namespace HambotV2
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<PresenceUpdateService>());
             builder.Services.AddSingleton<ILlmUpdateService>(serviceProvider => serviceProvider.GetRequiredService<PresenceUpdateService>());
 
+            // Chat participation (Phase B, §3.21): the hosted service holds the in-memory state
+            // (activity counters, per-guild bounds, run locks), subscribes MessageReceived via its own
+            // Attach() (called by DiscordClient beside the pagination attach), and runs its periodic
+            // trigger on the shared PeriodicJobHost. Inactive without an Llm:ApiKey.
+            builder.Services.AddSingleton<IChatParticipationGateway>(serviceProvider =>
+                new DiscordChatParticipationGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
+            builder.Services.AddSingleton<ChatParticipationService>();
+            builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<ChatParticipationService>());
+
             // MCP endpoint: the operator-agent tool surface, opt-in via Mcp:Enabled +
             // Mcp:ApiKey. The narrow Discord seam keeps the tools unit-testable without a
             // live connection; the hosted service starts Kestrel only when active.

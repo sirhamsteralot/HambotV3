@@ -75,16 +75,20 @@ namespace HambotV2.Llm
     /// <summary>The pure formatting core: newest-first lines, capped in count and total characters.</summary>
     internal static class ChatContextFormatter
     {
-        public static string? Format(IEnumerable<(DateTimeOffset At, string Author, string Text)> messages, int maxMessages, int maxCharacters, int maxAgeHours, DateTimeOffset utcNow)
+        public static string? Format(IEnumerable<(DateTimeOffset At, string Author, string Text)> messages, int maxMessages, int maxCharacters, int maxAgeHours, DateTimeOffset utcNow) =>
+            Format(messages.Select(message => (message.At, message.Author, message.Text, false)), maxMessages, maxCharacters, maxAgeHours, utcNow);
+
+        /// <summary>The <see cref="IsBot"/> flag marks the bot's own lines as such (chat participation context, FR-178).</summary>
+        public static string? Format(IEnumerable<(DateTimeOffset At, string Author, string Text, bool IsBot)> messages, int maxMessages, int maxCharacters, int maxAgeHours, DateTimeOffset utcNow)
         {
             DateTimeOffset cutoff = utcNow - TimeSpan.FromHours(maxAgeHours);
-            List<(DateTimeOffset At, string Author, string Text)> taken = messages.Where(message => message.At >= cutoff).Take(maxMessages).ToList();
+            List<(DateTimeOffset At, string Author, string Text, bool IsBot)> taken = messages.Where(message => message.At >= cutoff).Take(maxMessages).ToList();
             if (taken.Count == 0)
                 return null;
 
             var lines = new List<string>(taken.Count);
             foreach (var message in taken)
-                lines.Add($"[{message.At:yyyy-MM-dd HH:mm} UTC] {message.Author}: {message.Text.ReplaceLineEndings(" ")}");
+                lines.Add($"[{message.At:yyyy-MM-dd HH:mm} UTC] {message.Author}{(message.IsBot ? " (the bot)" : "")}: {message.Text.ReplaceLineEndings(" ")}");
 
             // The character cap trims whole lines from the oldest end, never mid-line.
             int total = lines.Sum(line => line.Length);
