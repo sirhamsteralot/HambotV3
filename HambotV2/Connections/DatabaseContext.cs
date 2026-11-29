@@ -297,6 +297,8 @@ namespace HambotV2.Connections
 
         /// <summary>
         /// One reaction counted on the highscore board, scoped per guild: adds insert, removals delete.
+        /// The emoji key is the raw reacted emoji (an alias stays an alias) — a group's live score counts
+        /// distinct reactors over all its keys, so one reactor is one vote per (message, group).
         /// No message content is stored — ids and the emoji key only.
         /// </summary>
         public class ReactionScore

@@ -287,6 +287,37 @@ namespace BotTests
         }
 
         [TestMethod]
+        public async Task SameReactor_MultipleEmojisOfOneGroup_CountsOnce()
+        {
+            var h = new Harness();
+            h.Track();
+            h.Group("😂", Emoji);
+            h.SetChannels(announcementChannel: null, boardChannel: null);
+
+            // One user reacting with several emojis of the same group is a single vote:
+            // one row per actual reaction, but the live score counts distinct reactors over the group.
+            await h.Service.HandleReactionAsync(h.Add(emoji: "😂", reactor: 60));
+            await h.Service.HandleReactionAsync(h.Add(reactor: 60)); // canonical, same reactor
+
+            Assert.AreEqual(2, h.Database.ReactionScores.Count());
+            Assert.AreEqual(1, Peak(h));
+
+            // Removing one of the group's emojis does not decrement while another remains:
+            // reactor 60 still votes via 🔥, so reactor 62's add raises the live score to 3.
+            await h.Service.HandleReactionAsync(h.Add(reactor: 61));
+            Assert.AreEqual(2, Peak(h));
+            await h.Service.HandleReactionAsync(h.Remove(emoji: "😂", reactor: 60));
+            Assert.AreEqual(2, h.Database.ReactionScores.Count(), "The 🔥 row of reactor 60 remains.");
+            await h.Service.HandleReactionAsync(h.Add(reactor: 62));
+            Assert.AreEqual(3, Peak(h), "Reactor 60 is still counted via the remaining group emoji.");
+
+            // Removing the last group emoji of a reactor does decrement.
+            await h.Service.HandleReactionAsync(h.Remove(reactor: 60));
+            await h.Service.HandleReactionAsync(h.Add(reactor: 63));
+            Assert.AreEqual(3, Peak(h), "Live dropped back to 3 (61, 62, 63); the peak stays at 3.");
+        }
+
+        [TestMethod]
         public async Task Removal_DecrementsLiveButNeverLowersPeak()
         {
             var h = new Harness();
@@ -722,9 +753,9 @@ namespace BotTests
             var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
             h.SetChannels(boardChannel: null);
 
-            // A reaction with the alias scores on the canonical emoji's group.
+            // A reaction with the alias is stored under the raw key but scores on the canonical group.
             await h.Service.HandleReactionAsync(h.Add(emoji: "😂", reactor: 60));
-            Assert.AreEqual(Emoji, h.Database.ReactionScores.Single().EmojiKey);
+            Assert.AreEqual("😂", h.Database.ReactionScores.Single().EmojiKey);
             Assert.AreEqual(1, Peak(h));
             StringAssert.Contains(announcement.Sends[0].Content, Emoji);
             Assert.IsFalse(announcement.Sends[0].Content.Contains("😂", StringComparison.Ordinal));

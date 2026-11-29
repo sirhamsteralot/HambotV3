@@ -114,13 +114,14 @@ namespace HambotV2.ReactionHighscores
             using IServiceScope scope = _scopeFactory.CreateScope();
             var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
 
-            // The textual gate: no database write for an untracked emoji. An alias scores on its group's canonical emoji.
-            string emojiKey = await ResolveGroupKeyAsync(database, reaction.GuildId, reaction.EmojiKey, cancellationToken);
+            // The textual gate: no database write for an untracked emoji. An alias belongs to its group's canonical emoji.
+            string rawKey = reaction.EmojiKey;
+            string canonicalKey = await ResolveGroupKeyAsync(database, reaction.GuildId, rawKey, cancellationToken);
             List<string> tracked = await database.TrackedReactionEmojis
                 .Where(row => row.GuildId == reaction.GuildId)
                 .Select(row => row.EmojiKey)
                 .ToListAsync(cancellationToken);
-            if (!tracked.Contains(emojiKey))
+            if (!tracked.Contains(canonicalKey))
                 return;
 
             HashSet<ulong> excludedIds = await database.ExcludedReactionMessages
@@ -134,7 +135,8 @@ namespace HambotV2.ReactionHighscores
             if (reaction.ReactorIsBot || reaction.ReactorId == reaction.AuthorId)
                 return;
 
-            var scoreRow = await database.ReactionScores.FindAsync([reaction.GuildId, reaction.MessageId, emojiKey, reaction.ReactorId], cancellationToken);
+            // One row per actual reaction, stored under the raw (possibly alias) emoji key.
+            var scoreRow = await database.ReactionScores.FindAsync([reaction.GuildId, reaction.MessageId, rawKey, reaction.ReactorId], cancellationToken);
             if (reaction.Added)
             {
                 if (scoreRow is null)
@@ -145,7 +147,7 @@ namespace HambotV2.ReactionHighscores
                         ChannelId = reaction.ChannelId,
                         MessageId = reaction.MessageId,
                         AuthorId = reaction.AuthorId,
-                        EmojiKey = emojiKey,
+                        EmojiKey = rawKey,
                         ReactorId = reaction.ReactorId
                     });
                 }
@@ -156,20 +158,26 @@ namespace HambotV2.ReactionHighscores
             }
             await database.SaveChangesAsync(cancellationToken);
 
-            // Live score (all-time): distinct reactors with a row currently present.
+            // Live score (all-time): distinct reactors over the whole group — canonical key plus its aliases.
+            // Removing one of a reactor's group emojis keeps the vote while another of the group remains.
+            List<string> groupKeys = await database.TrackedReactionEmojiAliases
+                .Where(row => row.GuildId == reaction.GuildId && row.GroupKey == canonicalKey)
+                .Select(row => row.AliasKey)
+                .ToListAsync(cancellationToken);
+            groupKeys.Add(canonicalKey);
             int liveScore = await database.ReactionScores
-                .Where(row => row.GuildId == reaction.GuildId && row.MessageId == reaction.MessageId && row.EmojiKey == emojiKey)
+                .Where(row => row.GuildId == reaction.GuildId && row.MessageId == reaction.MessageId && groupKeys.Contains(row.EmojiKey))
                 .Select(row => row.ReactorId)
                 .Distinct()
                 .CountAsync(cancellationToken);
 
-            var highscore = await database.ReactionHighscores.FindAsync([reaction.GuildId, emojiKey, reaction.MessageId], cancellationToken);
+            var highscore = await database.ReactionHighscores.FindAsync([reaction.GuildId, canonicalKey, reaction.MessageId], cancellationToken);
             if (highscore is null)
             {
                 highscore = new DatabaseContext.ReactionHighscore
                 {
                     GuildId = reaction.GuildId,
-                    EmojiKey = emojiKey,
+                    EmojiKey = canonicalKey,
                     MessageId = reaction.MessageId,
                     ChannelId = reaction.ChannelId,
                     AuthorId = reaction.AuthorId,
@@ -185,7 +193,7 @@ namespace HambotV2.ReactionHighscores
 
             // The incumbent leader's peak: every other message's peak for this emoji, excluded messages suppressed.
             List<(ulong MessageId, int PeakScore)> others = await database.ReactionHighscores
-                .Where(row => row.GuildId == reaction.GuildId && row.EmojiKey == emojiKey && row.MessageId != reaction.MessageId)
+                .Where(row => row.GuildId == reaction.GuildId && row.EmojiKey == canonicalKey && row.MessageId != reaction.MessageId)
                 .Select(row => new ValueTuple<ulong, int>(row.MessageId, row.PeakScore))
                 .ToListAsync(cancellationToken);
             int maxOtherPeak = others.Where(row => !excludedIds.Contains(row.MessageId)).Select(row => row.PeakScore).DefaultIfEmpty(-1).Max();
@@ -199,23 +207,23 @@ namespace HambotV2.ReactionHighscores
             {
                 // One post per topscore message: a new peak edits the existing post in place, never reposts.
                 string content = ReactionHighscoreBoard.RenderAnnouncement(
-                    emojiKey, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
+                    canonicalKey, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
                     AuthorName(highscore.AuthorId));
-                SchedulePostEdit(AnnouncementKey(reaction.GuildId, emojiKey, reaction.MessageId), announcementChannelId, existingPostId, content,
-                    newPostId => StoreAnnouncementPostIdAsync(reaction.GuildId, emojiKey, reaction.MessageId, newPostId));
+                SchedulePostEdit(AnnouncementKey(reaction.GuildId, canonicalKey, reaction.MessageId), announcementChannelId, existingPostId, content,
+                    newPostId => StoreAnnouncementPostIdAsync(reaction.GuildId, canonicalKey, reaction.MessageId, newPostId));
             }
             else if (takesLead && highscore.AnnouncementPostId is null && setting?.ReactionHighscoreChannelId is ulong channelId)
             {
                 // First lead of this message: create its one announcement post.
                 string content = ReactionHighscoreBoard.RenderAnnouncement(
-                    emojiKey, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
+                    canonicalKey, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
                     AuthorName(highscore.AuthorId));
                 ulong? newPostId = await SendToChannelAsync(channelId, content, cancellationToken);
                 if (newPostId is not null)
                 {
                     highscore.AnnouncementPostId = newPostId;
                     await database.SaveChangesAsync(cancellationToken);
-                    TrackPostEdit(AnnouncementKey(reaction.GuildId, emojiKey, reaction.MessageId), newPostId.Value, content);
+                    TrackPostEdit(AnnouncementKey(reaction.GuildId, canonicalKey, reaction.MessageId), newPostId.Value, content);
                     _logger.LogInformation("Reaction highscore announced in guild {GuildId}, channel {ChannelId}: message {MessageId} peak {Peak}.", reaction.GuildId, channelId, reaction.MessageId, highscore.PeakScore);
                 }
             }
