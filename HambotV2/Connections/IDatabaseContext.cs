@@ -31,6 +31,8 @@ namespace HambotV2.Connections
 
         DbSet<DatabaseContext.TrackedReactionEmoji> TrackedReactionEmojis { get; }
 
+        DbSet<DatabaseContext.TrackedReactionEmojiAlias> TrackedReactionEmojiAliases { get; }
+
         DbSet<DatabaseContext.ExcludedReactionMessage> ExcludedReactionMessages { get; }
 
         DbSet<DatabaseContext.ReactionScore> ReactionScores { get; }

@@ -319,6 +319,25 @@ namespace HambotV2.Migrations
                     b.ToTable("TrackedReactionEmojis");
                 });
 
+            modelBuilder.Entity("HambotV2.Connections.DatabaseContext+TrackedReactionEmojiAlias", b =>
+                {
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("AliasKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("GroupKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("GuildId", "AliasKey");
+
+                    b.HasIndex("GuildId", "GroupKey");
+
+                    b.ToTable("TrackedReactionEmojiAliases");
+                });
+
             modelBuilder.Entity("HambotV2.Connections.DatabaseContext+User", b =>
                 {
                     b.Property<decimal>("GuildId")

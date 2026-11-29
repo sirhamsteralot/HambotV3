@@ -28,6 +28,8 @@ namespace HambotV2.Connections
 
         public DbSet<TrackedReactionEmoji> TrackedReactionEmojis { get; set; }
 
+        public DbSet<TrackedReactionEmojiAlias> TrackedReactionEmojiAliases { get; set; }
+
         public DbSet<ExcludedReactionMessage> ExcludedReactionMessages { get; set; }
 
         public DbSet<ReactionScore> ReactionScores { get; set; }
@@ -51,6 +53,8 @@ namespace HambotV2.Connections
             modelBuilder.Entity<GuildLlmChannel>().HasKey(row => new { row.GuildId, row.ChannelId });
             modelBuilder.Entity<LinkFixMapping>().HasKey(mapping => mapping.OriginHost);
             modelBuilder.Entity<TrackedReactionEmoji>().HasKey(row => new { row.GuildId, row.EmojiKey });
+            modelBuilder.Entity<TrackedReactionEmojiAlias>().HasKey(row => new { row.GuildId, row.AliasKey });
+            modelBuilder.Entity<TrackedReactionEmojiAlias>().HasIndex(row => new { row.GuildId, row.GroupKey });
             modelBuilder.Entity<ExcludedReactionMessage>().HasKey(row => new { row.GuildId, row.MessageId });
             modelBuilder.Entity<ReactionScore>().HasKey(row => new { row.GuildId, row.MessageId, row.EmojiKey, row.ReactorId });
             modelBuilder.Entity<ReactionHighscore>().HasKey(row => new { row.GuildId, row.EmojiKey, row.MessageId });
@@ -265,6 +269,22 @@ namespace HambotV2.Connections
 
             /// <summary>Unicode emoji string, or the custom emoji id as a string.</summary>
             public string EmojiKey { get; set; } = string.Empty;
+        }
+
+        /// <summary>
+        /// An alias emoji grouped under a tracked emoji, scoped per guild: reactions with the alias key score
+        /// on the group's canonical emoji. The alias may be a custom emoji of another server (usable via nitro).
+        /// </summary>
+        public class TrackedReactionEmojiAlias
+        {
+
+            public ulong GuildId { get; set; }
+
+            /// <summary>Unicode emoji string, or a custom emoji mention form <c>&lt;:name:id&gt;</c> (any server's).</summary>
+            public string AliasKey { get; set; } = string.Empty;
+
+            /// <summary>The canonical tracked emoji key this alias scores into.</summary>
+            public string GroupKey { get; set; } = string.Empty;
         }
 
         /// <summary>A message excluded from reaction highscores, scoped per guild; its score rows are retained and suppressed at read.</summary>

@@ -9,14 +9,13 @@ namespace HambotV2.ReactionHighscores
         ulong ChannelId,
         ulong MessageId,
         ulong AuthorId,
-        bool AuthorIsBot,
         string EmojiKey,
         ulong ReactorId,
         bool ReactorIsBot,
         bool Added);
 
     /// <summary>The message the reaction landed on, when it could be resolved (cache or one REST fetch).</summary>
-    internal sealed record ReactionMessageSnapshot(ulong GuildId, ulong ChannelId, ulong MessageId, ulong AuthorId, bool AuthorIsBot);
+    internal sealed record ReactionMessageSnapshot(ulong GuildId, ulong ChannelId, ulong MessageId, ulong AuthorId);
 
     /// <summary>
     /// The narrow Discord seam the reaction-highscore intake needs: resolving the reacted-to message
@@ -36,9 +35,6 @@ namespace HambotV2.ReactionHighscores
 
         /// <summary>Whether the user is a bot (cache first, one bounded REST fetch on a miss) — bot reactors never score.</summary>
         Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default);
-
-        /// <summary>True when the custom emoji id exists in the guild (for <c>!reactiontrack add</c> validation).</summary>
-        bool IsGuildEmoji(ulong guildId, ulong emojiId);
 
     }
 
@@ -73,7 +69,7 @@ namespace HambotV2.ReactionHighscores
             }
 
             if (channel is IGuildChannel guildChannel)
-                return new ReactionMessageSnapshot(guildChannel.GuildId, channelId, messageId, message.Author.Id, message.Author.IsBot || message.Author.IsWebhook);
+                return new ReactionMessageSnapshot(guildChannel.GuildId, channelId, messageId, message.Author.Id);
 
             return null;
         }
@@ -99,7 +95,5 @@ namespace HambotV2.ReactionHighscores
             return user.IsBot || user.IsWebhook;
         }
 
-        public bool IsGuildEmoji(ulong guildId, ulong emojiId) =>
-            _client.GetGuild(guildId)?.Emotes.Any(emote => emote.Id == emojiId) == true;
     }
 }

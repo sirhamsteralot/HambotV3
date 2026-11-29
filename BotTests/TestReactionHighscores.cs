@@ -86,7 +86,6 @@ namespace BotTests
             public Dictionary<ulong, FakeChannel> Channels { get; } = new();
             public Dictionary<ulong, string> UserNames { get; } = new();
             public HashSet<ulong> BotUsers { get; } = new();
-            public HashSet<(ulong Guild, ulong Emoji)> GuildEmojis { get; } = new();
             public Dictionary<(ulong Channel, ulong Message), ReactionMessageSnapshot?> FetchResults { get; } = new();
 
             public FakeChannel AddChannel(ulong id)
@@ -106,8 +105,6 @@ namespace BotTests
 
             public Task<bool> IsBotUserAsync(ulong userId, CancellationToken cancellationToken = default) =>
                 Task.FromResult(BotUsers.Contains(userId));
-
-            public bool IsGuildEmoji(ulong guildId, ulong emojiId) => GuildEmojis.Contains((guildId, emojiId));
         }
 
         private sealed class RecordingLogger<T> : ILogger<T>
@@ -140,6 +137,12 @@ namespace BotTests
                 Database.SaveChanges();
             }
 
+            public void Group(string alias, string group, ulong guildId = GuildId)
+            {
+                Database.TrackedReactionEmojiAliases.Add(new DatabaseContext.TrackedReactionEmojiAlias { GuildId = guildId, AliasKey = alias, GroupKey = group });
+                Database.SaveChanges();
+            }
+
             public void Exclude(ulong messageId, ulong guildId = GuildId)
             {
                 Database.ExcludedReactionMessages.Add(new DatabaseContext.ExcludedReactionMessage { GuildId = guildId, MessageId = messageId });
@@ -154,16 +157,16 @@ namespace BotTests
                 Database.SaveChanges();
             }
 
-            public void Fetchable(ulong channelId, ulong messageId, ulong authorId = AuthorId, bool authorIsBot = false, ulong guildId = GuildId)
+            public void Fetchable(ulong channelId, ulong messageId, ulong authorId = AuthorId, ulong guildId = GuildId)
             {
-                Gateway.FetchResults[(channelId, messageId)] = new ReactionMessageSnapshot(guildId, channelId, messageId, authorId, authorIsBot);
+                Gateway.FetchResults[(channelId, messageId)] = new ReactionMessageSnapshot(guildId, channelId, messageId, authorId);
             }
 
-            public ReactionEvent Add(ulong messageId = MessageId, string emoji = Emoji, ulong reactor = 60, bool reactorBot = false, ulong authorId = AuthorId, bool authorBot = false, ulong channelId = ChannelId, ulong guildId = GuildId) =>
-                new(guildId, channelId, messageId, authorId, authorBot, emoji, reactor, reactorBot, true);
+            public ReactionEvent Add(ulong messageId = MessageId, string emoji = Emoji, ulong reactor = 60, bool reactorBot = false, ulong authorId = AuthorId, ulong channelId = ChannelId, ulong guildId = GuildId) =>
+                new(guildId, channelId, messageId, authorId, emoji, reactor, reactorBot, true);
 
             public ReactionEvent Remove(ulong messageId = MessageId, string emoji = Emoji, ulong reactor = 60, ulong channelId = ChannelId, ulong guildId = GuildId) =>
-                new(guildId, channelId, messageId, AuthorId, false, emoji, reactor, false, false);
+                new(guildId, channelId, messageId, AuthorId, emoji, reactor, false, false);
         }
 
         private static IServiceScopeFactory ScopeFactoryFor(DatabaseContext database)
@@ -195,25 +198,39 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task IntakeGates_BotAuthor_BotReactor_Excluded_DmOrUnfetchable()
+        public async Task IntakeGates_BotReactor_Excluded_DmOrUnfetchable()
         {
             var h = new Harness();
             h.Track();
             h.SetChannels();
             h.Gateway.AddChannel(AnnouncementChannelId);
             h.Fetchable(ChannelId, MessageId);
-            h.Fetchable(ChannelId, 101, authorIsBot: true);
             h.Gateway.BotUsers.Add(61);
             h.Exclude(102);
             h.Fetchable(ChannelId, 102);
 
             await h.Service.HandleReactionAsync(h.Add(reactorBot: true, reactor: 61));                 // bot reactor
-            await h.Service.HandleReactionAsync(h.Add(messageId: 101, authorBot: true));                // bot-authored message
             await h.Service.HandleReactionAsync(h.Add(messageId: 102));                                 // excluded message
             await h.Service.ProcessReactionEventAsync(ChannelId, 999, Emoji, 60, added: true);          // unfetchable (DM/unknown)
 
             Assert.AreEqual(0, h.Database.ReactionScores.Count());
             Assert.AreEqual(0, h.Database.ReactionHighscores.Count());
+        }
+
+        [TestMethod]
+        public async Task BotAuthoredMessage_ReactionsScore()
+        {
+            var h = new Harness();
+            h.Track();
+            var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
+            h.SetChannels(boardChannel: null);
+            h.Gateway.BotUsers.Add(AuthorId); // the post's author is a bot — reactions to it still count
+
+            await h.Service.HandleReactionAsync(h.Add(reactor: 60));
+
+            Assert.AreEqual(1, h.Database.ReactionScores.Count());
+            Assert.AreEqual(1, Peak(h));
+            Assert.AreEqual(1, announcement.Sends.Count);
         }
 
         [TestMethod]
@@ -568,51 +585,167 @@ namespace BotTests
         // --- admin commands ---
 
         [TestMethod]
-        public async Task TrackCommand_AddValidation_Cap_Duplicate_Remove_List_Clear()
+        public async Task TrackCommand_Add_Duplicate_Cap_AndValidation()
         {
             var h = new Harness(new ReactionHighscoresSettings { MaxTrackedEmojisPerGuild = 2 });
-            h.Gateway.GuildEmojis.Add((GuildId, 123456789012345678UL));
             var sent = new List<string>();
             var context = DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999);
-            var command = new ReactionTrackCommand(h.Settings, h.Service, h.Gateway);
-            Mock<IMessage> Run(string content)
+            var command = new ReactionTrackCommand(h.Settings, h.Service);
+            void Run(string content)
             {
                 sent.Clear();
-                var message = DiscordTestDoubles.CreateGuildMessage(content, 60, 999, sent);
-                command.ExecuteCommand(message.Object, context).Wait();
-                return message;
+                command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage(content, 60, 999, sent).Object, context).Wait();
             }
 
-            Run("!reactiontrack add 🔥");
+            Run("!reactiontrack 🔥");
             StringAssert.Contains(sent[0], "Now tracking");
-            Run("!reactiontrack add 🔥");
+            Run("!reactiontrack 🔥");
             StringAssert.Contains(sent[0], "already tracked");
-            Run("!reactiontrack add <:pepo:123456789012345678>");
+            // A custom emoji of another server is accepted (nitro users can use it) — only the mention format is validated.
+            Run("!reactiontrack <:pepo:123456789012345678>");
             StringAssert.Contains(sent[0], "Now tracking");
-            Run("!reactiontrack add <:ghost:999999999999999999>");
-            StringAssert.Contains(sent[0], "does not exist");
-            Run("!reactiontrack add notanemoji");
+            Run("!reactiontrack notanemoji");
             StringAssert.Contains(sent[0], "Usage");
-            Run("!reactiontrack add 😂");
+            Run("!reactiontrack 😂");
             StringAssert.Contains(sent[0], "cap");
-
-            Run("!reactiontrack list");
-            StringAssert.Contains(sent[0], "🔥");
-            StringAssert.Contains(sent[0], "<:pepo:123456789012345678>");
-
-            Run("!reactiontrack remove 🔥");
-            StringAssert.Contains(sent[0], "No longer tracking");
-            Run("!reactiontrack remove 🔥");
-            StringAssert.Contains(sent[0], "not tracked");
-
-            Run("!reactiontrack clear");
-            Assert.AreEqual(0, h.Database.TrackedReactionEmojis.Count());
 
             // DM decline.
             sent.Clear();
-            await command.ExecuteCommand(DiscordTestDoubles.CreateDirectMessage("!reactiontrack list", 60, sent).Object,
+            await command.ExecuteCommand(DiscordTestDoubles.CreateDirectMessage("!reactiontrack 🔥", 60, sent).Object,
                 DiscordTestDoubles.CreateContext(h.Database, guildId: null));
             StringAssert.Contains(sent[0], "only available in servers");
+        }
+
+        [TestMethod]
+        public async Task TrackCommand_GroupsAliasUnderTrackedEmoji()
+        {
+            var h = new Harness(new ReactionHighscoresSettings { MaxTrackedEmojisPerGuild = 1 });
+            h.Track();
+            var sent = new List<string>();
+            var context = DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999);
+            var command = new ReactionTrackCommand(h.Settings, h.Service);
+            void Run(string content)
+            {
+                sent.Clear();
+                command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage(content, 60, 999, sent).Object, context).Wait();
+            }
+
+            Run("!reactiontrack 😂 <:kekw:123456789012345678>");   // group emoji not tracked
+            StringAssert.Contains(sent[0], "not tracked");
+            Run("!reactiontrack 🔥 🔥");                            // an emoji cannot be its own alias
+            StringAssert.Contains(sent[0], "under itself");
+            Run("!reactiontrack 🔥 <:kekw:123456789012345678>");    // foreign custom emoji as alias: fine
+            StringAssert.Contains(sent[0], "Now grouping");
+            var alias = h.Database.TrackedReactionEmojiAliases.Single();
+            Assert.AreEqual("<:kekw:123456789012345678>", alias.AliasKey);
+            Assert.AreEqual(Emoji, alias.GroupKey);
+            Run("!reactiontrack 🔥 <:kekw:123456789012345678>");    // duplicate alias
+            StringAssert.Contains(sent[0], "already grouped");
+            Run("!reactiontrack 🔥 <:pepo:123456789012345679>");    // alias cap (same value as the group cap)
+            StringAssert.Contains(sent[0], "cap");
+        }
+
+        [TestMethod]
+        public async Task UntrackCommand_RemovesGroupWithAliases_OrSingleAlias()
+        {
+            var h = new Harness(new ReactionHighscoresSettings { MaxTrackedEmojisPerGuild = 2 });
+            h.Track();
+            h.Track("😂");
+            h.Group("<:kekw:123456789012345678>", Emoji);
+            var sent = new List<string>();
+            var context = DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999);
+            var untrack = new ReactionUntrackCommand(h.Service);
+            var track = new ReactionTrackCommand(h.Settings, h.Service);
+            void Run(ICommand command, string content)
+            {
+                sent.Clear();
+                command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage(content, 60, 999, sent).Object, context).Wait();
+            }
+
+            // An emoji tracked as its own group cannot be added as an alias.
+            Run(track, "!reactiontrack 🔥 😂");
+            StringAssert.Contains(sent[0], "already tracked as its own emoji");
+
+            Run(untrack, "!reactionuntrack <:kekw:123456789012345678>");
+            StringAssert.Contains(sent[0], "No longer grouping");
+            Assert.AreEqual(0, h.Database.TrackedReactionEmojiAliases.Count());
+            Assert.AreEqual(2, h.Database.TrackedReactionEmojis.Count());
+
+            h.Group("<:pepo:123456789012345679>", Emoji);
+            Run(untrack, "!reactionuntrack 🔥");
+            StringAssert.Contains(sent[0], "No longer tracking 🔥");
+            StringAssert.Contains(sent[0], "alias");
+            Assert.AreEqual(1, h.Database.TrackedReactionEmojis.Count());
+            Assert.AreEqual(0, h.Database.TrackedReactionEmojiAliases.Count());
+
+            Run(untrack, "!reactionuntrack 🔥");
+            StringAssert.Contains(sent[0], "not tracked");
+        }
+
+        [TestMethod]
+        public async Task TrackListAndClear_Commands()
+        {
+            var h = new Harness();
+            var sent = new List<string>();
+            var context = DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999);
+            var list = new ReactionTrackListCommand(h.Settings);
+            var clear = new ReactionTrackClearCommand(h.Service);
+
+            await list.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactiontracklist", 60, 999, sent).Object, context);
+            StringAssert.Contains(sent[0], "No emojis are tracked");
+
+            h.Track();
+            h.Group("<:kekw:123456789012345678>", Emoji);
+            sent.Clear();
+            await list.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactiontracklist", 60, 999, sent).Object, context);
+            StringAssert.Contains(sent[0], "Tracked emojis (1/20)");
+            StringAssert.Contains(sent[0], $"{Emoji} (grouped: <:kekw:123456789012345678>)");
+
+            await clear.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactiontrackclear", 60, 999, sent).Object, context);
+            StringAssert.Contains(sent[^1], "Cleared all 1 tracked emoji(s) and 1 grouped alias(es)");
+            Assert.AreEqual(0, h.Database.TrackedReactionEmojis.Count());
+            Assert.AreEqual(0, h.Database.TrackedReactionEmojiAliases.Count());
+
+            // DM decline.
+            sent.Clear();
+            await list.ExecuteCommand(DiscordTestDoubles.CreateDirectMessage("!reactiontracklist", 60, sent).Object,
+                DiscordTestDoubles.CreateContext(h.Database, guildId: null));
+            StringAssert.Contains(sent[0], "only available in servers");
+        }
+
+        [TestMethod]
+        public async Task GroupedAlias_ReactionsScoreOnCanonicalEmoji()
+        {
+            var h = new Harness();
+            h.Track();
+            h.Group("😂", Emoji);
+            var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
+            h.SetChannels(boardChannel: null);
+
+            // A reaction with the alias scores on the canonical emoji's group.
+            await h.Service.HandleReactionAsync(h.Add(emoji: "😂", reactor: 60));
+            Assert.AreEqual(Emoji, h.Database.ReactionScores.Single().EmojiKey);
+            Assert.AreEqual(1, Peak(h));
+            StringAssert.Contains(announcement.Sends[0].Content, Emoji);
+            Assert.IsFalse(announcement.Sends[0].Content.Contains("😂", StringComparison.Ordinal));
+
+            // The canonical emoji still scores into the same group.
+            await h.Service.HandleReactionAsync(h.Add(reactor: 61));
+            Assert.AreEqual(2, h.Database.ReactionScores.Count());
+            Assert.AreEqual(2, Peak(h));
+
+            // An alias removal removes the canonical row.
+            await h.Service.HandleReactionAsync(h.Remove(emoji: "😂", reactor: 60));
+            Assert.AreEqual(1, h.Database.ReactionScores.Count());
+            Assert.AreEqual(2, Peak(h), "The peak survives the removal.");
+
+            // The on-demand board accepts the alias as the filter and shows the canonical section.
+            string board = await h.Service.RenderOnDemandBoardAsync(GuildId, "😂", 10);
+            StringAssert.Contains(board, $"**{Emoji} highscores**");
+
+            // A genuinely untracked emoji still writes nothing.
+            await h.Service.HandleReactionAsync(h.Add(emoji: "👍", reactor: 62));
+            Assert.AreEqual(1, h.Database.ReactionScores.Count());
         }
 
         [TestMethod]
@@ -735,7 +868,7 @@ namespace BotTests
             Assert.AreEqual(PermissionTier.Everyone, board!.DefaultPermissionTier);
             Assert.IsNull(board.ApplicationCommand, "The on-demand board stays text-only (community-facing).");
 
-            foreach (string name in new[] { "reactiontrack", "reactionhighscoreignore", "reactionhighscorechannel", "reactionhighscoreboard" })
+            foreach (string name in new[] { "reactiontrack", "reactionuntrack", "reactiontracklist", "reactiontrackclear", "reactionhighscoreignore", "reactionhighscorechannel", "reactionhighscoreboard" })
             {
                 Assert.IsTrue(service.TryGetCommand($"!{name}", "!", out ICommand? command), name);
                 Assert.AreEqual(PermissionTier.Admin, command!.DefaultPermissionTier, name);

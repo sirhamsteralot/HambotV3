@@ -48,8 +48,7 @@ namespace HambotV2.Commands
             ILinkMappingStore? linkMappingStore = null,
             LinkFixSettings? linkFixSettings = null,
             ReactionHighscoresSettings? reactionHighscoresSettings = null,
-            ReactionHighscoreService? reactionHighscoreService = null,
-            IReactionHighscoreGateway? reactionHighscoreGateway = null)
+            ReactionHighscoreService? reactionHighscoreService = null)
         {
             RegisterSystemCommands.RegisterCommands(commandService, notificationChannelStore, healthSnapshotProvider, presenceService, httpContentDownloader);
             RegisterQuoteCommands.RegisterCommands(commandService, quoteSearchBacklog ?? new QuoteSearchBacklog(), quoteOfTheDaySettings, httpContentDownloader);
@@ -58,7 +57,7 @@ namespace HambotV2.Commands
             RegisterBackupCommands.RegisterCommands(commandService, backupManager, maintenanceMode, notificationPublisher);
             RegisterLlmCommands.RegisterCommands(commandService, llmGate, llmSettings, llmUpdateService, runtimeOptions, guildChannelLookup);
             RegisterLinkFixCommands.RegisterCommands(commandService, linkMappingStore, linkFixSettings);
-            RegisterReactionHighscoreCommands.RegisterCommands(commandService, reactionHighscoresSettings, reactionHighscoreService, reactionHighscoreGateway, guildChannelLookup);
+            RegisterReactionHighscoreCommands.RegisterCommands(commandService, reactionHighscoresSettings, reactionHighscoreService, guildChannelLookup);
         }
     }
 }

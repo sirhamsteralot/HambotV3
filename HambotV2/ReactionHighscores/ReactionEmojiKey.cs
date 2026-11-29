@@ -20,8 +20,8 @@ namespace HambotV2.ReactionHighscores
         public static string FromEmote(IEmote emote) => emote is Emote custom ? custom.ToString() : emote.Name;
 
         /// <summary>
-        /// Parses a <c>!reactiontrack add</c> token into a key: a custom-emoji mention is kept verbatim (the
-        /// guild-resolution check happens separately), anything else must be a unicode emoji.
+        /// Parses a <c>!reactiontrack</c> token into a key: a custom-emoji mention is kept verbatim (it may belong
+        /// to another server — nitro users can use those), anything else must be a unicode emoji.
         /// </summary>
         public static bool TryParse(string? token, out string emojiKey)
         {

@@ -67,9 +67,10 @@ namespace HambotV2.Commands.ReactionHighscoreCommands
                 }
             }
 
-            if (emojiKey is not null && !context.DbContext.TrackedReactionEmojis.Any(row => row.GuildId == guildId && row.EmojiKey == emojiKey))
+            if (emojiKey is not null && !context.DbContext.TrackedReactionEmojis.Any(row => row.GuildId == guildId && row.EmojiKey == emojiKey)
+                && !context.DbContext.TrackedReactionEmojiAliases.Any(row => row.GuildId == guildId && row.AliasKey == emojiKey))
             {
-                await message.Channel.SendMessageAsync($"That emoji is not tracked on this server — see `{context.CommandIdentifier}reactiontrack list`.");
+                await message.Channel.SendMessageAsync($"That emoji is not tracked on this server — see `{context.CommandIdentifier}reactiontracklist`.");
                 return;
             }
 
@@ -77,7 +78,7 @@ namespace HambotV2.Commands.ReactionHighscoreCommands
 
             if (!context.DbContext.TrackedReactionEmojis.Any(row => row.GuildId == guildId))
             {
-                await message.Channel.SendMessageAsync($"No emojis are tracked on this server yet — an admin can add some with `{context.CommandIdentifier}reactiontrack add <emoji>`.");
+                await message.Channel.SendMessageAsync($"No emojis are tracked on this server yet — an admin can add one with `{context.CommandIdentifier}reactiontrack <emoji>`.");
                 return;
             }
 

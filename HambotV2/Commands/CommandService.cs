@@ -71,9 +71,6 @@ namespace HambotV2.Commands
         /// <summary>The reaction-highscore intake/poster service, resolved by production DI; null keeps the registry usable in tests (the commands then report "not configured").</summary>
         private readonly ReactionHighscoreService? _reactionHighscoreService;
 
-        /// <summary>The reaction-highscore gateway seam (custom-emoji validation), resolved by production DI; null keeps the registry usable in tests.</summary>
-        private readonly IReactionHighscoreGateway? _reactionHighscoreGateway;
-
         /// <summary>
         /// The signal defaults to an isolated instance, and the backup & stability and presence dependencies to null, which
         /// keeps the registry usable in tests that do not exercise those features (the affected
@@ -97,8 +94,7 @@ namespace HambotV2.Commands
             ILinkMappingStore? linkMappingStore = null,
             LinkFixSettings? linkFixSettings = null,
             ReactionHighscoresSettings? reactionHighscoresSettings = null,
-            ReactionHighscoreService? reactionHighscoreService = null,
-            IReactionHighscoreGateway? reactionHighscoreGateway = null)
+            ReactionHighscoreService? reactionHighscoreService = null)
         {
             _deliverySignal = deliverySignal ?? new ScheduledDeliverySignal();
             _backupManager = backupManager;
@@ -120,7 +116,6 @@ namespace HambotV2.Commands
             _linkFixSettings = linkFixSettings ?? LinkFixSettings.FromConfiguration(configuration);
             _reactionHighscoresSettings = reactionHighscoresSettings ?? ReactionHighscoresSettings.FromConfiguration(configuration);
             _reactionHighscoreService = reactionHighscoreService;
-            _reactionHighscoreGateway = reactionHighscoreGateway;
         }
 
         public Dictionary<string, ICommand> Commands { get; } = new();
@@ -130,7 +125,7 @@ namespace HambotV2.Commands
 
         public void RegisterCommands()
         {
-            RegisterAllCommands.RegisterCommands(this, _deliverySignal, _backupManager, _maintenanceMode, _notificationPublisher, _notificationChannelStore, _healthSnapshotProvider, _presenceService, _httpContentDownloader, _reminderSettings, _quoteOfTheDaySettings, _quoteSearchBacklog, _guildChannelLookup, _llmGate, _llmSettings, _llmUpdateService, _runtimeOptions, _linkMappingStore, _linkFixSettings, _reactionHighscoresSettings, _reactionHighscoreService, _reactionHighscoreGateway);
+            RegisterAllCommands.RegisterCommands(this, _deliverySignal, _backupManager, _maintenanceMode, _notificationPublisher, _notificationChannelStore, _healthSnapshotProvider, _presenceService, _httpContentDownloader, _reminderSettings, _quoteOfTheDaySettings, _quoteSearchBacklog, _guildChannelLookup, _llmGate, _llmSettings, _llmUpdateService, _runtimeOptions, _linkMappingStore, _linkFixSettings, _reactionHighscoresSettings, _reactionHighscoreService);
             CommandsRegistered = true;
         }
 
