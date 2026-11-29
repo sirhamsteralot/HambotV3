@@ -78,7 +78,6 @@ services:
       ReactionHighscores__TopCount: ${REACTIONHIGHSCORES_TOP_COUNT:-}
       ReactionHighscores__BoardTopCount: ${REACTIONHIGHSCORES_BOARD_TOP_COUNT:-}
       ReactionHighscores__PostEditMinIntervalSeconds: ${REACTIONHIGHSCORES_POST_EDIT_MIN_INTERVAL_SECONDS:-}
-      ReactionHighscores__BoardRefreshIntervalMinutes: ${REACTIONHIGHSCORES_BOARD_REFRESH_INTERVAL_MINUTES:-}
     volumes:
       - backups:/app/backups
     # The MCP endpoint's listen port, published loopback-only (FR-86): an agent on the

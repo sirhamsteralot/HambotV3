@@ -40,8 +40,6 @@ namespace HambotV2.ReactionHighscores
         /// <summary>True when the custom emoji id exists in the guild (for <c>!reactiontrack add</c> validation).</summary>
         bool IsGuildEmoji(ulong guildId, ulong emojiId);
 
-        /// <summary>True when the message still exists (cache first, one bounded REST fetch on a miss) — used to re-create a deleted board post.</summary>
-        Task<bool> MessageExistsAsync(ulong channelId, ulong messageId, CancellationToken cancellationToken = default);
     }
 
     /// <summary>The production seam over the shared gateway client.</summary>
@@ -103,23 +101,5 @@ namespace HambotV2.ReactionHighscores
 
         public bool IsGuildEmoji(ulong guildId, ulong emojiId) =>
             _client.GetGuild(guildId)?.Emotes.Any(emote => emote.Id == emojiId) == true;
-
-        public async Task<bool> MessageExistsAsync(ulong channelId, ulong messageId, CancellationToken cancellationToken = default)
-        {
-            if (_client.GetChannel(channelId) is not IMessageChannel channel)
-                return false;
-
-            if (channel is SocketTextChannel textChannel && textChannel.GetCachedMessage(messageId) is not null)
-                return true;
-
-            try
-            {
-                return await channel.GetMessageAsync(messageId, CacheMode.AllowDownload, new RequestOptions { CancelToken = cancellationToken, Timeout = 10000 }) is not null;
-            }
-            catch
-            {
-                return false;
-            }
-        }
     }
 }

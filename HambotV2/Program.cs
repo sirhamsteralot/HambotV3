@@ -134,15 +134,13 @@ namespace HambotV2
             builder.Services.AddSingleton<EmbedLinkRepostService>();
 
             // Reaction highscores: the intake/poster is attached by DiscordClient beside the link-repost
-            // listener (no loop of its own); the board refresh is a safety-net job on the shared
-            // PeriodicJobHost — board updates themselves are event-driven. The gateway seam wraps the
+            // listener (no loop of its own); board updates are event-driven. The gateway seam wraps the
             // shared client so tests run without a live connection.
             var reactionHighscoresSettings = ReactionHighscoresSettings.FromConfiguration(builder.Configuration);
             builder.Services.AddSingleton(reactionHighscoresSettings);
             builder.Services.AddSingleton<IReactionHighscoreGateway>(serviceProvider =>
                 new DiscordReactionHighscoreGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
             builder.Services.AddSingleton<ReactionHighscoreService>();
-            builder.Services.AddHostedService<ReactionHighscoreBoardRefreshService>();
 
             // Singleton so the cooldown timestamps are shared across messages; time comes from
             // an injectable TimeProvider for deterministic tests.

@@ -17,8 +17,8 @@ namespace BotTests
     /// <summary>
     /// The reaction-highscore feature (design §3.25, NFR-38): intake gating, live/peak scoring, the
     /// new-highscore trigger (one announcement post per topscore message, edited in place on new peaks),
-    /// the peak-ranked boards, the admin commands, the throttle with deferred coalesced edits, and the
-    /// timed safety net — all over InMemory + FakeTimeProvider + a fake gateway seam.
+    /// the peak-ranked boards, the admin commands, and the throttle with deferred coalesced edits — all
+    /// over InMemory + FakeTimeProvider + a fake gateway seam.
     /// </summary>
     [TestClass]
     public sealed class TestReactionHighscores
@@ -108,9 +108,6 @@ namespace BotTests
                 Task.FromResult(BotUsers.Contains(userId));
 
             public bool IsGuildEmoji(ulong guildId, ulong emojiId) => GuildEmojis.Contains((guildId, emojiId));
-
-            public Task<bool> MessageExistsAsync(ulong channelId, ulong messageId, CancellationToken cancellationToken = default) =>
-                Task.FromResult(Channels.TryGetValue(channelId, out FakeChannel? channel) && !channel.DeletedPosts.Contains(messageId) && channel.Sends.Any());
         }
 
         private sealed class RecordingLogger<T> : ILogger<T>
@@ -521,27 +518,6 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task RefreshSafetyNet_RecreatesDeletedBoardPost()
-        {
-            var h = new Harness();
-            h.Track();
-            var board = h.Gateway.AddChannel(BoardChannelId);
-            h.SetChannels(announcementChannel: null);
-
-            var sent = new List<string>();
-            await new ReactionHighscoreBoardCommand(Mock.Of<IGuildChannelLookup>(l => l.IsTextChannelOf(GuildId, BoardChannelId)), h.Service)
-                .ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscoreboard <#12>", 60, 999, sent).Object,
-                    DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999));
-            ulong originalPostId = h.Database.GuildSettings.Single().ReactionHighscoreBoardMessageId!.Value;
-
-            board.DeletedPosts.Add(originalPostId);
-            await h.Service.RefreshBoardsAsync();
-
-            Assert.AreEqual(2, board.Sends.Count);
-            Assert.AreNotEqual(originalPostId, h.Database.GuildSettings.Single().ReactionHighscoreBoardMessageId);
-        }
-
-        [TestMethod]
         public async Task BoardChannelOff_PostUntouched()
         {
             var h = new Harness();
@@ -753,7 +729,6 @@ namespace BotTests
             Assert.AreEqual(10, defaults.TopCount);
             Assert.AreEqual(5, defaults.BoardTopCount);
             Assert.AreEqual(TimeSpan.FromSeconds(30), defaults.PostEditMinInterval);
-            Assert.AreEqual(TimeSpan.FromMinutes(60), defaults.BoardRefreshInterval);
 
             var invalid = ReactionHighscoresSettings.FromConfiguration(Config(new Dictionary<string, string?>
             {

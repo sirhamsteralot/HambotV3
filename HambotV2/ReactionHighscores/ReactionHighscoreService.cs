@@ -10,9 +10,8 @@ namespace HambotV2.ReactionHighscores
 {
     /// <summary>
     /// The reaction-highscore intake and poster (design §3.25): attached to the shared gateway client like
-    /// the link-repost listener, no loop of its own — the permanent board post is updated event-driven, with
-    /// the timed refresh (a job on the shared <c>PeriodicJobHost</c>, see <c>ReactionHighscoreBoardRefreshService</c>)
-    /// as a safety net only. Scoring: per (guild, tracked emoji) a message's live score is the distinct
+    /// the link-repost listener, no loop of its own — the permanent board post is updated event-driven.
+    /// Scoring: per (guild, tracked emoji) a message's live score is the distinct
     /// non-bot, non-author reactors (all-time); its <b>peak</b> — the maximum live score ever — is what every
     /// display shows and never decreases. A new highscore (peak strictly above the incumbent leader's peak)
     /// gets one announcement post per (guild, emoji, message), edited in place on later peaks, never reposted.
@@ -257,30 +256,6 @@ namespace HambotV2.ReactionHighscores
             }
         }
 
-        /// <summary>The timed safety net's pass: re-creates a board post that was deleted without a later event; dirty boards are already re-rendered by the events themselves.</summary>
-        public async Task RefreshBoardsAsync(CancellationToken cancellationToken = default)
-        {
-            using IServiceScope scope = _scopeFactory.CreateScope();
-            var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
-            List<DatabaseContext.GuildSetting> boardGuilds = await database.GuildSettings
-                .Where(row => row.ReactionHighscoreBoardChannelId != null)
-                .ToListAsync(cancellationToken);
-
-            foreach (var setting in boardGuilds)
-            {
-                if (setting.ReactionHighscoreBoardChannelId is not ulong channelId)
-                    continue;
-
-                if (setting.ReactionHighscoreBoardMessageId is not ulong postId
-                    || !await _gateway.MessageExistsAsync(channelId, postId, cancellationToken))
-                {
-                    setting.ReactionHighscoreBoardMessageId = null;
-                    await database.SaveChangesAsync(cancellationToken);
-                    await RenderBoardAsync(setting.GuildId, cancellationToken);
-                }
-            }
-        }
-
         /// <summary>Renders the on-demand board content (top <paramref name="topCount"/> per tracked emoji, or one emoji when filtered) for the invoking channel.</summary>
         public async Task<string> RenderOnDemandBoardAsync(ulong guildId, string? emojiFilter, int topCount, CancellationToken cancellationToken = default)
         {
@@ -414,7 +389,7 @@ namespace HambotV2.ReactionHighscores
             }
             catch (Exception ex)
             {
-                // Never retried in a hot loop, never a watchdog failure: the next event or the timed refresh re-attempts.
+                // Never retried in a hot loop, never a watchdog failure: the next event re-attempts.
                 _logger.LogError(ex, "Editing bot-maintained post {Key} in channel {ChannelId} failed.", key, channelId);
             }
             finally
