@@ -13,7 +13,8 @@ namespace HambotV2.Llm
     /// </summary>
     internal interface ILlmClient
     {
-        Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, CancellationToken cancellationToken = default);
+        /// <summary>One chat completion against the given model; the caller (the gate) resolves which model to use per call.</summary>
+        Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, string model, CancellationToken cancellationToken = default);
 
         /// <summary>The provider's available model ids (for <c>!model list</c> and set-validation).</summary>
         Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancellationToken = default);

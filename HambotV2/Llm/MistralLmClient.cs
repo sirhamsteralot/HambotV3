@@ -18,20 +18,18 @@ namespace HambotV2.Llm
         private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
         private readonly string _apiKey;
-        private readonly ILlmModelResolver _modelResolver;
 
-        public MistralLmClient(string apiKey, ILlmModelResolver modelResolver)
+        public MistralLmClient(string apiKey)
         {
             _apiKey = apiKey;
-            _modelResolver = modelResolver;
         }
 
-        public async Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, CancellationToken cancellationToken = default)
+        public async Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, string model, CancellationToken cancellationToken = default)
         {
-            // The model is resolved per call so a runtime override (!model) applies without a restart.
+            // The model is resolved per call by the gate, so a runtime override (!model) applies without a restart.
             var payload = new
             {
-                model = _modelResolver.Resolve(),
+                model,
                 messages = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray()
             };
 

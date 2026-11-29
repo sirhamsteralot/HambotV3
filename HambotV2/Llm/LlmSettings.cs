@@ -22,6 +22,23 @@ namespace HambotV2.Llm
 
         public string Model { get; init; } = DefaultModel;
 
+        /// <summary>The chat-participation model from <c>Llm:Chat:Model</c>; null = inherit the global chain.</summary>
+        public string? ChatModel { get; init; }
+
+        /// <summary>The presence-update model from <c>Llm:PresenceUpdates:Model</c>; null = inherit the global chain.</summary>
+        public string? PresenceUpdatesModel { get; init; }
+
+        /// <summary>The bio-update model from <c>Llm:BioUpdates:Model</c>; null = inherit the global chain.</summary>
+        public string? BioUpdatesModel { get; init; }
+
+        /// <summary>This surface's configured model, or null when unset (inherit the global model chain).</summary>
+        public string? SurfaceModel(LlmSurface surface) => surface switch
+        {
+            LlmSurface.Chat => ChatModel,
+            LlmSurface.Presence => PresenceUpdatesModel,
+            _ => BioUpdatesModel
+        };
+
         /// <summary>The persona override from configuration; null = the shipped default seed.</summary>
         public string? Persona { get; init; }
 
@@ -83,6 +100,9 @@ namespace HambotV2.Llm
             {
                 ApiKey = configuration?["Llm:ApiKey"],
                 Model = model,
+                ChatModel = configuration?["Llm:Chat:Model"] is { Length: > 0 } chatModel ? chatModel : null,
+                PresenceUpdatesModel = configuration?["Llm:PresenceUpdates:Model"] is { Length: > 0 } presenceModel ? presenceModel : null,
+                BioUpdatesModel = configuration?["Llm:BioUpdates:Model"] is { Length: > 0 } bioModel ? bioModel : null,
                 Persona = configuration?["Llm:Persona"],
                 PresenceUpdatesEnabled = bool.TryParse(configuration?["Llm:PresenceUpdates:Enabled"], out bool presence) && presence,
                 PresenceUpdatesIntervalMinutes = intervalMinutes,

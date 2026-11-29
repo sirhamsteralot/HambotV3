@@ -33,11 +33,13 @@ namespace BotTests
             public Queue<LlmResponse> Responses { get; } = new();
             public Exception? Failure { get; set; }
             public List<IReadOnlyList<LlmMessage>> Calls { get; } = new();
+            public List<string> RequestedModels { get; } = new();
             public string Reply { get; set; } = "a reply";
 
-            public Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, CancellationToken cancellationToken = default)
+            public Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, string model, CancellationToken cancellationToken = default)
             {
                 Calls.Add(messages);
+                RequestedModels.Add(model);
                 if (Failure is not null)
                     throw Failure;
                 return Task.FromResult(Responses.Count > 0 ? Responses.Dequeue() : new LlmResponse(Reply, 10, 5));
@@ -182,7 +184,8 @@ namespace BotTests
             var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
             var client = new FakeLlmClient();
             var tracker = new LlmUsageTracker(time);
-            var gate = new LlmGate(client, tracker, settings ?? Settings(), NullLogger<LlmGate>.Instance);
+            var gate = new LlmGate(client, tracker, settings ?? Settings(),
+                new LlmModelResolver(ScopeFactoryFor(database), settings ?? Settings()), NullLogger<LlmGate>.Instance);
 
             var sent = new List<(string, AllowedMentions?)>();
             var rig = new Rig
@@ -667,7 +670,7 @@ namespace BotTests
             Assert.AreEqual(0, rig.Tracker.ConsecutiveFailures);
 
             var exhausted = CreateRig(settings: Settings(budget: 1), random: () => 0.0);
-            await exhausted.Gate.ChatAsync("presence", [new LlmMessage("user", "hi")]);
+            await exhausted.Gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]);
             Assert.IsTrue(exhausted.Gate.BudgetExhausted);
 
             await SendAsync(exhausted, "hey <@42>", mentioned: [BotId], id: 1);
@@ -1055,10 +1058,24 @@ namespace BotTests
         }
 
         [TestMethod]
+        public async Task Chat_Participation_Replies_Use_The_Chat_Surface_Model()
+        {
+            var rig = CreateRig();
+            rig.Database.BotSettings.Add(new DatabaseContext.BotSetting { Key = LlmRuntimeSettings.SurfaceModelKey(LlmSurface.Chat), Value = "chat-model" });
+            rig.Database.SaveChanges();
+
+            await SendAsync(rig, "hey <@42>", mentioned: [BotId]);
+
+            Assert.AreEqual(1, rig.Client.Calls.Count);
+            Assert.AreEqual("chat-model", rig.Client.RequestedModels[0], "the participation reply goes through the chat surface's effective model");
+        }
+
+        [TestMethod]
         public async Task LlmStatusCommand_Always_Shows_The_Chat_Feature_Row()
         {
             var database = DiscordTestDoubles.CreateDatabase();
-            var gate = new LlmGate(new FakeLlmClient(), new LlmUsageTracker(new FakeTimeProvider()), Settings(), NullLogger<LlmGate>.Instance);
+            var gate = new LlmGate(new FakeLlmClient(), new LlmUsageTracker(new FakeTimeProvider()), Settings(),
+                new LlmModelResolver(ScopeFactoryFor(database), Settings()), NullLogger<LlmGate>.Instance);
             var command = new LlmStatusCommand(gate, Settings());
 
             var status = await ExecuteAsync(command, database, "!llmstatus", authorId: 250, botOwnerId: 250);

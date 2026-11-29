@@ -25,11 +25,13 @@ namespace BotTests
             public Exception? Failure { get; set; }
             public List<string> Models { get; } = new() { "mistral-small-latest", "mistral-large-latest" };
             public List<IReadOnlyList<LlmMessage>> Calls { get; } = new();
+            public List<string> RequestedModels { get; } = new();
             public int ListCalls { get; private set; }
 
-            public Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, CancellationToken cancellationToken = default)
+            public Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, string model, CancellationToken cancellationToken = default)
             {
                 Calls.Add(messages);
+                RequestedModels.Add(model);
                 if (Failure is not null)
                     throw Failure;
                 return Task.FromResult(Responses.Count > 0
@@ -63,12 +65,13 @@ namespace BotTests
             };
         }
 
-        private static (LlmGate gate, LlmUsageTracker tracker, FakeLlmClient client) CreateGate(LlmSettings settings, FakeLlmClient? client = null, FakeTimeProvider? time = null)
+        private static (LlmGate gate, LlmUsageTracker tracker, FakeLlmClient client) CreateGate(LlmSettings settings, FakeLlmClient? client = null, FakeTimeProvider? time = null, DatabaseContext? database = null)
         {
             client ??= new FakeLlmClient();
             time ??= new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
             var tracker = new LlmUsageTracker(time);
-            var gate = new LlmGate(client, tracker, settings, NullLogger<LlmGate>.Instance);
+            var resolver = new LlmModelResolver(ScopeFactoryFor(database ?? DiscordTestDoubles.CreateDatabase()), settings);
+            var gate = new LlmGate(client, tracker, settings, resolver, NullLogger<LlmGate>.Instance);
             return (gate, tracker, client);
         }
 
@@ -344,10 +347,11 @@ namespace BotTests
         {
             var (gate, _, _) = CreateGate(ActiveSettings(), client: null!);
             // null client simulates "no API key configured"
-            var gateWithoutClient = new LlmGate(null, new LlmUsageTracker(new FakeTimeProvider()), ActiveSettings(), NullLogger<LlmGate>.Instance);
+            var gateWithoutClient = new LlmGate(null, new LlmUsageTracker(new FakeTimeProvider()), ActiveSettings(),
+                new LlmModelResolver(ScopeFactoryFor(DiscordTestDoubles.CreateDatabase()), ActiveSettings()), NullLogger<LlmGate>.Instance);
 
             Assert.IsFalse(gateWithoutClient.IsConfigured);
-            Assert.IsNull(await gateWithoutClient.ChatAsync("presence", [new LlmMessage("user", "hi")]));
+            Assert.IsNull(await gateWithoutClient.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]));
             Assert.IsFalse(gate.IsConfigured == false, "sanity: fake client present means configured");
             Assert.IsTrue(gate.IsConfigured);
         }
@@ -364,10 +368,13 @@ namespace BotTests
             services.AddSingleton(settings);
             services.AddSingleton<ILlmUsageTracker, LlmUsageTracker>();
             services.AddSingleton<ILogger<LlmGate>>(NullLogger<LlmGate>.Instance);
+            services.AddSingleton<IDatabaseContext>(DiscordTestDoubles.CreateDatabase());
+            services.AddSingleton<ILlmModelResolver, LlmModelResolver>();
             services.AddSingleton<ILlmGate>(serviceProvider => new LlmGate(
                 serviceProvider.GetService<ILlmClient>(),
                 serviceProvider.GetRequiredService<ILlmUsageTracker>(),
                 settings,
+                serviceProvider.GetRequiredService<ILlmModelResolver>(),
                 serviceProvider.GetRequiredService<ILogger<LlmGate>>()));
 
             using var provider = services.BuildServiceProvider();
@@ -382,11 +389,11 @@ namespace BotTests
             var (gate, _, client) = CreateGate(ActiveSettings());
 
             gate.SetKillSwitch(true);
-            Assert.IsNull(await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]));
+            Assert.IsNull(await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]));
             Assert.AreEqual(0, client.Calls.Count);
 
             gate.SetKillSwitch(false);
-            Assert.IsNotNull(await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]));
+            Assert.IsNotNull(await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]));
             Assert.AreEqual(1, client.Calls.Count);
         }
 
@@ -396,16 +403,16 @@ namespace BotTests
             var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
             var (gate, tracker, client) = CreateGate(ActiveSettings(budget: 2), time: time);
 
-            Assert.IsNotNull(await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]));
-            Assert.IsNotNull(await gate.ChatAsync("bio", [new LlmMessage("user", "hi")]));
+            Assert.IsNotNull(await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]));
+            Assert.IsNotNull(await gate.ChatAsync(LlmSurface.Bio, [new LlmMessage("user", "hi")]));
             Assert.IsTrue(gate.BudgetExhausted);
-            Assert.IsNull(await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]), "third call is blocked");
+            Assert.IsNull(await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]), "third call is blocked");
             Assert.AreEqual(2, client.Calls.Count);
             Assert.AreEqual(2, tracker.RequestsToday);
 
             time.Advance(TimeSpan.FromHours(13)); // next UTC day
             Assert.IsFalse(gate.BudgetExhausted, "budget resets on UTC-day rollover");
-            Assert.IsNotNull(await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]));
+            Assert.IsNotNull(await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]));
         }
 
         [TestMethod]
@@ -414,7 +421,7 @@ namespace BotTests
             var (gate, tracker, client) = CreateGate(ActiveSettings());
             client.Responses.Enqueue(new LlmResponse("ok", 42, 7));
 
-            LlmResponse? response = await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]);
+            LlmResponse? response = await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]);
 
             Assert.AreEqual("ok", response?.Content);
             Assert.AreEqual(1, tracker.FeaturesToday["presence"].Requests);
@@ -423,7 +430,7 @@ namespace BotTests
             Assert.AreEqual(0, tracker.ConsecutiveFailures);
 
             client.Failure = new LlmClientException("API down");
-            Assert.IsNull(await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]), "a failed call returns null instead of throwing");
+            Assert.IsNull(await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]), "a failed call returns null instead of throwing");
             Assert.AreEqual(1, tracker.ConsecutiveFailures);
 
             gate.RecordInvalidOutput();
@@ -669,7 +676,8 @@ namespace BotTests
         public async Task Update_Reports_Inactive_Without_A_Configured_Client()
         {
             var database = DiscordTestDoubles.CreateDatabase();
-            var gate = new LlmGate(null, new LlmUsageTracker(new FakeTimeProvider()), ActiveSettings(), NullLogger<LlmGate>.Instance);
+            var gate = new LlmGate(null, new LlmUsageTracker(new FakeTimeProvider()), ActiveSettings(),
+                new LlmModelResolver(ScopeFactoryFor(DiscordTestDoubles.CreateDatabase()), ActiveSettings()), NullLogger<LlmGate>.Instance);
             var presence = CreatePresence();
             var service = CreateService(ActiveSettings(), gate, presence, database);
 
@@ -761,7 +769,7 @@ namespace BotTests
             var database = DiscordTestDoubles.CreateDatabase();
             var (gate, _, client) = CreateGate(ActiveSettings());
             client.Responses.Enqueue(new LlmResponse("ok", 3, 2));
-            await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]);
+            await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]);
             var command = new LlmStatusCommand(gate, ActiveSettings(presence: true, bio: true));
 
             var status = await ExecuteAsync(command, database, "!llmstatus", authorId: 250, botOwnerId: 250);
@@ -785,7 +793,7 @@ namespace BotTests
             var off = await ExecuteAsync(command, database, "!llmswitch off", authorId: 250, botOwnerId: 250);
             StringAssert.Contains(off[0], "OFF");
             Assert.IsTrue(gate.KillSwitchActive);
-            Assert.IsNull(await gate.ChatAsync("presence", [new LlmMessage("user", "hi")]), "kill switch blocks calls");
+            Assert.IsNull(await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]), "kill switch blocks calls");
 
             var on = await ExecuteAsync(command, database, "!llmswitch on", authorId: 250, botOwnerId: 250);
             StringAssert.Contains(on[0], "ON");
@@ -913,7 +921,7 @@ namespace BotTests
 
             var resolver = new LlmModelResolver(ScopeFactoryFor(database), ActiveSettings());
 
-            Assert.AreEqual("scoped-model", resolver.Resolve());
+            Assert.AreEqual("scoped-model", resolver.Resolve(LlmSurface.Chat), "the global override falls through to every surface");
         }
 
         [TestMethod]
@@ -957,6 +965,113 @@ namespace BotTests
 
             var list = await ExecuteAsync(command, database, "!model list", authorId: 200);
             StringAssert.Contains(list[0], "not configured");
+        }
+
+        [TestMethod]
+        public void Model_Resolution_Per_Surface_Most_Specific_Layer_Wins()
+        {
+            var database = DiscordTestDoubles.CreateDatabase();
+            var settings = ActiveSettings() with { Model = "global-config-model", ChatModel = "chat-config-model", BioUpdatesModel = "bio-config-model" };
+
+            // No overrides: a surface's own configuration beats the global chain; an unset surface falls through to it.
+            Assert.AreEqual("chat-config-model", LlmRuntimeSettings.ResolveModel(database, settings, LlmSurface.Chat));
+            Assert.AreEqual("bio-config-model", LlmRuntimeSettings.ResolveModel(database, settings, LlmSurface.Bio));
+            Assert.AreEqual("global-config-model", LlmRuntimeSettings.ResolveModel(database, settings, LlmSurface.Presence));
+
+            // The global runtime override applies to surfaces without their own layers...
+            database.BotSettings.Add(new DatabaseContext.BotSetting { Key = LlmRuntimeSettings.ModelKey, Value = "global-override" });
+            database.SaveChanges();
+            Assert.AreEqual("chat-config-model", LlmRuntimeSettings.ResolveModel(database, settings, LlmSurface.Chat), "a surface's configuration beats the global override");
+            Assert.AreEqual("global-override", LlmRuntimeSettings.ResolveModel(database, settings, LlmSurface.Presence));
+
+            // ...and a surface's runtime override beats everything.
+            database.BotSettings.Add(new DatabaseContext.BotSetting { Key = LlmRuntimeSettings.SurfaceModelKey(LlmSurface.Presence), Value = "presence-override" });
+            database.SaveChanges();
+            (string model, string layer) = LlmRuntimeSettings.ResolveModelWithLayer(database, settings, LlmSurface.Presence);
+            Assert.AreEqual("presence-override", model);
+            StringAssert.Contains(layer, "!model presence");
+        }
+
+        [TestMethod]
+        public void Settings_Per_Surface_Model_Keys_Parse_When_Present_And_Are_Null_When_Absent()
+        {
+            LlmSettings defaults = LlmSettings.FromConfiguration(Config(new Dictionary<string, string?> { ["Llm:ApiKey"] = "k" }));
+            Assert.IsNull(defaults.SurfaceModel(LlmSurface.Chat));
+            Assert.IsNull(defaults.SurfaceModel(LlmSurface.Presence));
+            Assert.IsNull(defaults.SurfaceModel(LlmSurface.Bio));
+
+            LlmSettings configured = LlmSettings.FromConfiguration(Config(new Dictionary<string, string?>
+            {
+                ["Llm:ApiKey"] = "k",
+                ["Llm:Chat:Model"] = "chat-model",
+                ["Llm:PresenceUpdates:Model"] = "presence-model",
+                ["Llm:BioUpdates:Model"] = ""
+            }));
+            Assert.AreEqual("chat-model", configured.SurfaceModel(LlmSurface.Chat));
+            Assert.AreEqual("presence-model", configured.SurfaceModel(LlmSurface.Presence));
+            Assert.IsNull(configured.SurfaceModel(LlmSurface.Bio), "a blank value falls through like an absent key");
+        }
+
+        [TestMethod]
+        public async Task Gate_Resolves_The_Effective_Model_Per_Surface_On_Every_Call()
+        {
+            var database = DiscordTestDoubles.CreateDatabase();
+            database.BotSettings.Add(new DatabaseContext.BotSetting { Key = LlmRuntimeSettings.SurfaceModelKey(LlmSurface.Chat), Value = "mistral-large-latest" });
+            database.SaveChanges();
+            var (gate, tracker, client) = CreateGate(ActiveSettings(), database: database);
+
+            await gate.ChatAsync(LlmSurface.Chat, [new LlmMessage("user", "hi")]);
+            await gate.ChatAsync(LlmSurface.Presence, [new LlmMessage("user", "hi")]);
+            await gate.ChatAsync(LlmSurface.Bio, [new LlmMessage("user", "hi")]);
+
+            CollectionAssert.AreEqual(
+                new[] { "mistral-large-latest", LlmSettings.DefaultModel, LlmSettings.DefaultModel },
+                client.RequestedModels, "each surface's call goes to that surface's effective model");
+            Assert.AreEqual(1, tracker.FeaturesToday["chat"].Requests);
+            Assert.AreEqual(1, tracker.FeaturesToday["presence"].Requests);
+            Assert.AreEqual(1, tracker.FeaturesToday["bio"].Requests);
+        }
+
+        [TestMethod]
+        public async Task ModelCommand_Surface_Arg_Shows_Sets_And_Clears_The_Surface_Override()
+        {
+            var database = DiscordTestDoubles.CreateDatabase();
+            var (gate, _, _) = CreateGate(ActiveSettings(), database: database);
+            var command = new ModelCommand(gate, ActiveSettings());
+
+            var show = await ExecuteAsync(command, database, "!model chat", authorId: 200);
+            StringAssert.Contains(show[0], "Chat model:");
+            StringAssert.Contains(show[0], LlmSettings.DefaultModel);
+
+            var badSet = await ExecuteAsync(command, database, "!model bio no-such-model", authorId: 200);
+            StringAssert.Contains(badSet[0], "Unknown model 'no-such-model'");
+            Assert.AreEqual(0, database.BotSettings.Count(s => s.Key == LlmRuntimeSettings.SurfaceModelKey(LlmSurface.Bio)), "an unlisted model is never stored");
+
+            var set = await ExecuteAsync(command, database, "!model chat mistral-large-latest", authorId: 200);
+            StringAssert.Contains(set[0], "Chat model override set to 'mistral-large-latest'");
+            Assert.AreEqual("mistral-large-latest",
+                database.BotSettings.Single(s => s.Key == LlmRuntimeSettings.SurfaceModelKey(LlmSurface.Chat)).Value);
+
+            var showAll = await ExecuteAsync(command, database, "!model", authorId: 200);
+            StringAssert.Contains(showAll[0], "chat=mistral-large-latest (runtime override (!model chat))");
+
+            var clear = await ExecuteAsync(command, database, "!model chat clear", authorId: 200);
+            StringAssert.Contains(clear[0], "Chat model override cleared");
+            Assert.AreEqual(0, database.BotSettings.Count(s => s.Key == LlmRuntimeSettings.SurfaceModelKey(LlmSurface.Chat)));
+        }
+
+        [TestMethod]
+        public async Task LlmStatusCommand_Shows_The_Per_Surface_Models()
+        {
+            var database = DiscordTestDoubles.CreateDatabase();
+            database.BotSettings.Add(new DatabaseContext.BotSetting { Key = LlmRuntimeSettings.SurfaceModelKey(LlmSurface.Chat), Value = "chat-model" });
+            database.SaveChanges();
+            var (gate, _, _) = CreateGate(ActiveSettings(), database: database);
+
+            var status = await ExecuteAsync(new LlmStatusCommand(gate, ActiveSettings()), database, "!llmstatus", authorId: 250, botOwnerId: 250);
+
+            StringAssert.Contains(status[0], "chat=chat-model (runtime override (!model chat))");
+            StringAssert.Contains(status[0], $"presence={LlmSettings.DefaultModel}");
         }
 
         [TestMethod]

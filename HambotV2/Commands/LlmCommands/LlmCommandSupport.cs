@@ -7,7 +7,7 @@ namespace HambotV2.Commands.LlmCommands
     {
         public const string NotConfigured = "LLM features are not configured on this installation.";
 
-        public static bool TryParseSurface(string? name, out LlmSurface surface)
+        public static bool TryParseSurface(string? name, out LlmSurface surface, bool includeChat = false)
         {
             switch (name)
             {
@@ -17,13 +17,21 @@ namespace HambotV2.Commands.LlmCommands
                 case "bio":
                     surface = LlmSurface.Bio;
                     return true;
+                case "chat" when includeChat:
+                    surface = LlmSurface.Chat;
+                    return true;
                 default:
                     surface = default;
                     return false;
             }
         }
 
-        public static string SurfaceLabel(LlmSurface surface) => surface == LlmSurface.Presence ? "Presence" : "Bio";
+        public static string SurfaceLabel(LlmSurface surface) => surface switch
+        {
+            LlmSurface.Presence => "Presence",
+            LlmSurface.Chat => "Chat",
+            _ => "Bio"
+        };
 
         /// <summary>
         /// Parses the comma-separated keyword list of the keyword add/remove commands: entries are

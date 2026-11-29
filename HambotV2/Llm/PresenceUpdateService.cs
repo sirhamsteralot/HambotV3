@@ -173,8 +173,7 @@ namespace HambotV2.Llm
                 : null;
 
             var input = new LlmPromptInput(persona, _botName, BotVersion.Current, _timeProvider.GetUtcNow(), chat, surface);
-            string feature = surface == LlmSurface.Presence ? "presence" : "bio";
-            LlmResponse? response = await _gate.ChatAsync(feature, _promptBuilder.Build(input), cancellationToken);
+            LlmResponse? response = await _gate.ChatAsync(surface, _promptBuilder.Build(input), cancellationToken);
             if (response is null)
                 return _gate.KillSwitchActive || _gate.BudgetExhausted ? LlmUpdateOutcome.Blocked : LlmUpdateOutcome.Failed;
 

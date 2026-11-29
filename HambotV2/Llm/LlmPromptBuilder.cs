@@ -12,6 +12,24 @@ namespace HambotV2.Llm
         Chat
     }
 
+    /// <summary>Surface names/tokens and their per-surface configuration keys, shared by the model resolution, the gate, and the commands.</summary>
+    internal static class LlmSurfaces
+    {
+        /// <summary>All surfaces that make model calls.</summary>
+        public static readonly IReadOnlyList<LlmSurface> All = new[] { LlmSurface.Chat, LlmSurface.Presence, LlmSurface.Bio };
+
+        /// <summary>The lowercase surface token used in commands and as the usage-accounting feature name ("chat", "presence", "bio").</summary>
+        public static string Token(LlmSurface surface) => surface.ToString().ToLowerInvariant();
+
+        /// <summary>The <c>Llm:*</c> configuration key holding this surface's model (unset = inherit the global chain).</summary>
+        public static string ConfigKey(LlmSurface surface) => surface switch
+        {
+            LlmSurface.Chat => "Llm:Chat:Model",
+            LlmSurface.Presence => "Llm:PresenceUpdates:Model",
+            _ => "Llm:BioUpdates:Model"
+        };
+    }
+
     /// <summary>The inputs of one prompt; <see cref="UntrustedChatContext"/> is the only field allowed to carry untrusted content.
     /// The previous presence/bio is deliberately not an input (FR-169): feeding it makes the model reproduce it, so the surface never changes.</summary>
     internal sealed record LlmPromptInput(

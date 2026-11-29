@@ -485,7 +485,7 @@ namespace HambotV2.Llm
                 context = await BuildContextAsync(channel, triggeringMessage, chat, cancellationToken);
 
                 var input = new LlmPromptInput(persona, _botName, BotVersion.Current, _timeProvider.GetUtcNow(), context, LlmSurface.Chat);
-                LlmResponse? response = await _gate.ChatAsync("chat", _promptBuilder.Build(input), cancellationToken);
+                LlmResponse? response = await _gate.ChatAsync(LlmSurface.Chat, _promptBuilder.Build(input), cancellationToken);
                 if (response is null)
                 {
                     // Gate refusal or client error: nothing posted, never retried; the gate already counted a failed call.

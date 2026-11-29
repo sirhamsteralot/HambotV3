@@ -174,17 +174,18 @@ namespace HambotV2
             builder.Services.AddSingleton<ILlmModelResolver, LlmModelResolver>();
             if (!string.IsNullOrWhiteSpace(llmSettings.ApiKey))
             {
-                // The client resolves the effective model per call, so a runtime !model override applies without a restart.
-                builder.Services.AddSingleton<ILlmClient>(serviceProvider =>
-                    new MistralLmClient(llmSettings.ApiKey, serviceProvider.GetRequiredService<ILlmModelResolver>()));
+                builder.Services.AddSingleton<ILlmClient>(_ => new MistralLmClient(llmSettings.ApiKey));
             }
             builder.Services.AddSingleton<ILlmUsageTracker, LlmUsageTracker>();
             // GetService (not GetRequiredService) for the client: without an API key ILlmClient is
             // unregistered and the gate activates with a null client, i.e. IsConfigured == false.
+            // The gate resolves the effective model per surface on every call, so a runtime !model
+            // override applies without a restart.
             builder.Services.AddSingleton<ILlmGate>(serviceProvider => new LlmGate(
                 serviceProvider.GetService<ILlmClient>(),
                 serviceProvider.GetRequiredService<ILlmUsageTracker>(),
                 llmSettings,
+                serviceProvider.GetRequiredService<ILlmModelResolver>(),
                 serviceProvider.GetRequiredService<ILogger<LlmGate>>()));
             builder.Services.AddSingleton<LlmPromptBuilder>();
             builder.Services.AddSingleton<IChatContextCollector, ChatContextCollector>();
