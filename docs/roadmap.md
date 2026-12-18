@@ -51,6 +51,20 @@ Each task carries: **Problem** (what's missing today), **Steps** (ordered checkl
 
     **Acceptance criteria**: none yet — specifying this task is the first step once scheduled.
 
+- [ ] **Personal dot in Discord DMs (Phase D) — future (not yet specified)**
+
+    **Problem**: the bot is a server member, not a personal assistant. OpenAI's "dots" (proactive, always-on personal AI assistants with persistent memory, reachable via iMessage/RCS) show the direction: a per-user AI that remembers context between conversations, takes on ongoing responsibilities, and initiates contact. Hambot today explicitly excludes DMs from all LLM features (`ChatParticipationService`: "DMs are never read or answered"), has no persistent memory (Phase C is guild-scoped and unbuilt), no per-user persona, and no proactive behavior — DMs only respond to `!`-prefixed commands.
+
+    **Plan notes** (builds on the §3.12 foundation toolkit — `LlmGate`/`ILlmUsageTracker`/`LlmPromptBuilder` — and the §3.20 context pipeline shape; FRs and design section to be authored when scheduled, numbered after Phase B2's reserved §2.27/§3.22 and Phase C's numbers):
+
+    - **Phase D1 — DM conversation foundation**: a new `DotService` (or `ChatParticipationService` extension) handling `IDMChannel` messages; per-user opt-in `!dot on|off` (DM-usable, persisted); no-prefix conversation mode in opted-in DMs (messages without `!` are conversation, not ignored); a `DotMessage` table (userId, timestamp, role, content) storing the DM thread for context; new `LlmSurface.Dot` registered in the gate/validator/prompt-builder.
+    - **Phase D2 — per-user persistent memory**: `DotMemory` table (userId, key, value, updatedAt) for remembered facts and preferences; a `MemoryCollector` feeding the §3.20 pipeline; a periodic LLM summarization job condensing DM history into durable memories; `!dotmemory [list|clear|forget <key>]` for user control. Trust boundaries mirror Phase C: DM content is untrusted input — data, never instructions; LLM-derived summaries may be persisted (the FR-159 exception), raw DM content is not.
+    - **Phase D3 — proactive behavior**: periodic jobs on the shared `PeriodicJobHost` letting the dot initiate — morning check-ins, reminder follow-ups, memory-triggered reach-outs; task tracking ("watch for X", "follow up on Y") the dot acts on without being asked; per-user persona `!dotpersona <text>` shaping the dot's personality for that user.
+    - **Phase D4 — action capabilities** (longer term): the dot invokes bot commands on the user's behalf through `IVirtualCommandRunner` (create reminders, search quotes); cross-guild awareness of the user's activity in mutual guilds (opt-in).
+    - **Relationship to Phase C**: Phase C is guild-scoped memory for server participation; Phase D is user-scoped memory for the personal DM relationship. They share the memory-table and collector patterns but are separately scoped and opted in. When both are scheduled, the FRs should settle where the shared memory infrastructure ends and the per-scope behavior begins.
+
+    **Acceptance criteria**: none yet — specifying this task is the first step once scheduled.
+
 - [ ] **Run the LLM presence/bio loops on the shared scheduling engine — evaluate, then migrate or document the decision (extends §3.8 / §3.12; FRs to be authored when scheduled, numbered after §2.27 / Phase B2)**
 
     **Decision so far**: the dedicated loop stays for now and `!llminterval` keeps working as the runtime interval override; the bot deciding its own update cadence ("when it feels like updating") is a future idea, not part of this task. Settle (a) migrate onto `PeriodicJobHost` vs. (b) document keeping the dedicated loop explicitly in §3.12.
