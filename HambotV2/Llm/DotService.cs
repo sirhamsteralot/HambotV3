@@ -23,12 +23,25 @@ namespace HambotV2.Llm
     /// </summary>
     internal sealed class DotService : BackgroundService
     {
+        /// <summary>
+        /// Commands the dot may invoke on the user's behalf (FR-249). Only user-scoped, safe
+        /// commands — never administrative, permission, or owner-tier commands. The dot invokes
+        /// them through <see cref="IVirtualCommandRunner"/> under the user's own tiers.
+        /// </summary>
+        private static readonly HashSet<string> DotSafeCommands = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "remindme", "reminders", "cancelreminder",
+            "quote", "searchquotes",
+            "version", "help"
+        };
+
         private readonly LlmSettings _llmSettings;
         private readonly DotSettings _dotSettings;
         private readonly ILlmGate _gate;
         private readonly LlmPromptBuilder _promptBuilder;
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly IDotGateway _gateway;
+        private readonly IVirtualCommandRunner? _commandRunner;
         private readonly IHttpContentDownloader? _downloader;
         private readonly IMaintenanceMode? _maintenanceMode;
         private readonly TimeProvider _timeProvider;
@@ -48,6 +61,7 @@ namespace HambotV2.Llm
             IConfiguration configuration,
             TimeProvider timeProvider,
             ILogger<DotService> logger,
+            IVirtualCommandRunner? commandRunner = null,
             IHttpContentDownloader? downloader = null,
             IMaintenanceMode? maintenanceMode = null)
         {
@@ -57,6 +71,7 @@ namespace HambotV2.Llm
             _promptBuilder = promptBuilder;
             _scopeFactory = scopeFactory;
             _gateway = gateway;
+            _commandRunner = commandRunner;
             _downloader = downloader;
             _maintenanceMode = maintenanceMode;
             _timeProvider = timeProvider;
@@ -159,6 +174,60 @@ namespace HambotV2.Llm
             await database.SaveChangesAsync(cancellationToken);
         }
 
+        /// <summary>
+        /// Correction phrases that signal the previous dot reply was wrong (FR-250).
+        /// Matched case-insensitively as substrings at the start of the message.
+        /// </summary>
+        private static readonly string[] CorrectionPhrases =
+        [
+            "that was wrong", "that's wrong", "thats wrong",
+            "no, actually", "no actually", "actually,",
+            "you misunderstood", "you got it wrong", "you're wrong", "you are wrong",
+            "not quite", "not right", "that's not right", "thats not right",
+            "let me correct", "correction:", "i meant",
+            "wrong,", "wrong.", "no, that's", "no thats",
+            "stop", "don't remember that", "do not remember that", "forget that"
+        ];
+
+        /// <summary>
+        /// Detects natural-language corrections in the user's message and marks the most recent
+        /// assistant reply as negative feedback (FR-250). "forget that"-style phrases also remove
+        /// the most recently updated memory.
+        /// </summary>
+        private async Task DetectCorrectionAsync(IDatabaseContext database, ulong userId, string content, CancellationToken cancellationToken)
+        {
+            string trimmed = content.Trim().ToLowerInvariant();
+            if (trimmed.Length == 0)
+                return;
+
+            bool isCorrection = CorrectionPhrases.Any(phrase => trimmed.StartsWith(phrase, StringComparison.Ordinal));
+            if (!isCorrection)
+                return;
+
+            // Mark the most recent assistant reply as negative feedback.
+            var lastAssistant = await database.DotMessages
+                .Where(row => row.DiscordId == userId && row.Role == "assistant")
+                .OrderByDescending(row => row.TimestampUtc)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (lastAssistant is not null && lastAssistant.FeedbackSignal >= 0)
+            {
+                lastAssistant.FeedbackSignal = -1;
+            }
+
+            // "forget that" / "don't remember" also removes the most recently updated memory.
+            if (trimmed.Contains("forget") || trimmed.Contains("don't remember") || trimmed.Contains("do not remember"))
+            {
+                var lastMemory = await database.DotMemories
+                    .Where(row => row.DiscordId == userId)
+                    .OrderByDescending(row => row.UpdatedAtUtc)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (lastMemory is not null)
+                    database.DotMemories.Remove(lastMemory);
+            }
+
+            await database.SaveChangesAsync(cancellationToken);
+        }
+
         /// <summary>One gateway message through the dot pipeline; exposed so tests drive the path directly.</summary>
         internal async Task HandleMessageAsync(IMessage message, CancellationToken cancellationToken = default)
         {
@@ -196,6 +265,11 @@ namespace HambotV2.Llm
             await userLock.WaitAsync(cancellationToken);
             try
             {
+                // Natural-language correction detection (FR-250): phrases like "that was wrong",
+                // "no, actually", "you misunderstood" mark the previous assistant reply as negative
+                // feedback, feeding the summarization job.
+                await DetectCorrectionAsync(database, userId, message.Content, cancellationToken);
+
                 await RunDotAsync(database, userId, userSetting, message, now, cancellationToken);
             }
             finally
@@ -204,7 +278,7 @@ namespace HambotV2.Llm
             }
         }
 
-        /// <summary>One dot run: persist the user message, assemble context + memories, call the gate, persist and send the reply.</summary>
+        /// <summary>One dot run: persist the user message, assemble context + memories, call the gate, execute any command invocations, persist and send the reply.</summary>
         private async Task RunDotAsync(IDatabaseContext database, ulong userId, DatabaseContext.DotUserSetting userSetting, IMessage message, DateTimeOffset now, CancellationToken cancellationToken)
         {
             // Describe attachments for the conversation record (downloaded content is discussed, not stored raw).
@@ -226,6 +300,18 @@ namespace HambotV2.Llm
             string context = await BuildContextAsync(database, userId, cancellationToken);
             string memories = await BuildMemoriesAsync(database, userId, cancellationToken);
 
+            // When actions are enabled (not read-only) and a command runner is available, tell the
+            // dot it can invoke safe commands using [COMMAND: name args] markers (FR-249).
+            bool actionsEnabled = !userSetting.ReadOnly && _commandRunner is not null;
+            if (actionsEnabled)
+            {
+                string commandHelp = string.Join(", ", DotSafeCommands.OrderBy(c => c));
+                persona += $"\nYou can perform actions for the user by including [COMMAND: command_name arguments] markers in your reply. Available commands: {commandHelp}. " +
+                    "Only use a command when the user explicitly asks you to do something it does (e.g. set a reminder, look up a quote). " +
+                    "Put each marker on its own line. After the marker, briefly tell the user what you did. " +
+                    "Never use commands the user did not ask for. Never use administrative commands.";
+            }
+
             var promptInput = new LlmPromptInput(
                 Persona: persona,
                 BotName: _botName,
@@ -246,6 +332,10 @@ namespace HambotV2.Llm
                 return;
             }
 
+            // Execute any [COMMAND: ...] markers in the reply (FR-249).
+            if (actionsEnabled)
+                reply = await ExecuteCommandMarkersAsync(reply, userId, message, now, cancellationToken);
+
             // Send the reply first, then persist it with the Discord message id for reaction correlation.
             IUserMessage? sentMessage = await message.Channel.SendMessageAsync(reply, allowedMentions: AllowedMentions.None);
 
@@ -258,6 +348,61 @@ namespace HambotV2.Llm
                 DiscordMessageId = sentMessage?.Id
             });
             await database.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Parses [COMMAND: name args] markers from the dot's reply, executes the safe ones through
+        /// the real command pipeline under the user's own tiers, and replaces each marker with its
+        /// result. Unknown or non-allowlisted commands are replaced with a refusal note (FR-249).
+        /// </summary>
+        private async Task<string> ExecuteCommandMarkersAsync(string reply, ulong userId, IMessage originMessage, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            if (_commandRunner is null)
+                return reply;
+
+            var markerRegex = new System.Text.RegularExpressions.Regex(
+                @"\[COMMAND:\s*([^\]]+)\]",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            var matches = markerRegex.Matches(reply);
+            if (matches.Count == 0)
+                return reply;
+
+            string result = reply;
+            foreach (System.Text.RegularExpressions.Match match in matches)
+            {
+                string commandLine = match.Groups[1].Value.Trim();
+                string commandName = commandLine.Split(' ', 2)[0].ToLowerInvariant();
+
+                string replacement;
+                if (!DotSafeCommands.Contains(commandName))
+                {
+                    replacement = $"_(I can't run '{commandName}' — it's not in my allowed command set.)_";
+                }
+                else
+                {
+                    try
+                    {
+                        var invocation = new VirtualCommandInvocation(
+                            Author: originMessage.Author,
+                            OriginChannel: originMessage.Channel,
+                            CommandLine: commandLine,
+                            Timestamp: now);
+                        VirtualCommandResult commandResult = await _commandRunner.RunAsync(invocation);
+                        string replyText = string.Join(" ", commandResult.Replies.Select(r => r.Text));
+                        replacement = string.IsNullOrWhiteSpace(replyText)
+                            ? $"_(Done: {commandName})_"
+                            : $"_{replyText}_";
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogWarning(ex, "Dot command invocation failed: {CommandLine}", commandLine);
+                        replacement = $"_(Sorry, I couldn't run that: {commandName})_";
+                    }
+                }
+                result = result.Replace(match.Value, replacement);
+            }
+            return result;
         }
 
         /// <summary>The periodic job: memory summarization per active user, watch-task re-checks, daily digest.</summary>

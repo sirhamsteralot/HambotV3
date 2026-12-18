@@ -211,7 +211,19 @@ namespace HambotV2
             builder.Services.AddSingleton(dotSettings);
             builder.Services.AddSingleton<IDotGateway>(serviceProvider =>
                 new DiscordDotGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
-            builder.Services.AddSingleton<DotService>();
+            builder.Services.AddSingleton<DotService>(serviceProvider => new DotService(
+                serviceProvider.GetRequiredService<LlmSettings>(),
+                serviceProvider.GetRequiredService<DotSettings>(),
+                serviceProvider.GetRequiredService<ILlmGate>(),
+                serviceProvider.GetRequiredService<LlmPromptBuilder>(),
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                serviceProvider.GetRequiredService<IDotGateway>(),
+                serviceProvider.GetRequiredService<IConfiguration>(),
+                serviceProvider.GetRequiredService<TimeProvider>(),
+                serviceProvider.GetRequiredService<ILogger<DotService>>(),
+                serviceProvider.GetService<IVirtualCommandRunner>(),
+                serviceProvider.GetService<IHttpContentDownloader>(),
+                serviceProvider.GetService<IMaintenanceMode>()));
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DotService>());
 
             // MCP endpoint: the operator-agent tool surface, opt-in via Mcp:Enabled +
