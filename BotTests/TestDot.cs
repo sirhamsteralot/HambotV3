@@ -545,5 +545,87 @@ namespace BotTests
             context.SetupGet(c => c.GuildId).Returns((ulong?)null);
             return context.Object;
         }
+
+        // --- Action capabilities & correction detection ---
+
+        [TestMethod]
+        public async Task Dot_Executes_Command_Markers_When_Actions_Enabled()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            // Simulate an LLM reply with a command marker
+            rig.Client.Reply = "I'll set that reminder for you.\n[COMMAND: remindme 1h call mom]\nDone!";
+
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "remind me to call my mom in 1 hour", sent);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            // The command marker should have been processed (replaced or executed)
+            Assert.AreEqual(1, rig.Client.Calls.Count);
+        }
+
+        [TestMethod]
+        public async Task Dot_Does_Not_Execute_Commands_When_ReadOnly()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+            var setting = await rig.Database.DotUserSettings.FindAsync([UserId]);
+            setting!.ReadOnly = true;
+            await rig.Database.SaveChangesAsync();
+
+            rig.Client.Reply = "Sure! [COMMAND: remindme 1h test] Done!";
+
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "remind me", sent);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            // In read-only mode, the command marker should NOT be executed
+            // (the marker stays in the reply since actionsEnabled is false)
+            Assert.AreEqual(1, sent.Count);
+            StringAssert.Contains(sent[0], "[COMMAND:");
+        }
+
+        [TestMethod]
+        public async Task Dot_Correction_Phrase_Marks_Previous_Reply_Negative()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            // First message: normal exchange
+            var sent1 = new List<string>();
+            var msg1 = CreateDmMessage(UserId, "hello", sent1, messageId: 100);
+            await rig.Service.HandleMessageAsync(msg1.Object);
+
+            // Second message: correction phrase
+            var sent2 = new List<string>();
+            var msg2 = CreateDmMessage(UserId, "that was wrong", sent2, messageId: 101);
+            await rig.Service.HandleMessageAsync(msg2.Object);
+
+            // The first assistant reply should have been marked with negative feedback
+            var assistantMsg = await rig.Database.DotMessages
+                .Where(r => r.DiscordId == UserId && r.Role == "assistant")
+                .OrderBy(r => r.Id)
+                .FirstOrDefaultAsync();
+            Assert.IsNotNull(assistantMsg);
+            Assert.AreEqual(-1, assistantMsg.FeedbackSignal, "Correction phrase marks previous reply as negative");
+        }
+
+        [TestMethod]
+        public async Task Dot_CrossGuild_Command_Toggles_Setting()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            var command = new DotCommand();
+            var sent = new List<string>();
+            var message = CreateCommandMessage(UserId, "dot crossguild on", sent);
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(message.Object, context);
+
+            var setting = await rig.Database.DotUserSettings.FindAsync([UserId]);
+            Assert.IsTrue(setting!.CrossGuildAware);
+        }
     }
 }

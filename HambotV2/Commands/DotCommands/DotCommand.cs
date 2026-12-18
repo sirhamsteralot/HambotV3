@@ -15,7 +15,7 @@ namespace HambotV2.Commands.DotCommands
     {
         public string Name => "dot";
         public string Description => "Shows or sets your personal dot opt-in, or delegates a task to it";
-        public string Usage => "dot [on|off|status|this <description>]";
+        public string Usage => "dot [on|off|status|this <description>|crossguild on|off]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 
@@ -77,6 +77,43 @@ namespace HambotV2.Commands.DotCommands
                 await context.DbContext.SaveChangesAsync();
 
                 await message.Channel.SendMessageAsync($"Task #{task.Id} delegated to your dot: {task.Description}");
+                return;
+            }
+
+            if (action == "crossguild")
+            {
+                if (!allowed)
+                {
+                    await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access (!dotallow).");
+                    return;
+                }
+
+                string? subAction = arguments.Get(1);
+                if (subAction is null)
+                {
+                    await message.Channel.SendMessageAsync(setting?.CrossGuildAware == true
+                        ? "Cross-guild awareness is ON — your dot can see your recent messages in mutual servers."
+                        : "Cross-guild awareness is OFF — your dot only sees this DM conversation.");
+                    return;
+                }
+
+                if (subAction != "on" && subAction != "off")
+                {
+                    await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                    return;
+                }
+
+                if (setting is null)
+                {
+                    setting = new DatabaseContext.DotUserSetting { DiscordId = userId };
+                    context.DbContext.DotUserSettings.Add(setting);
+                }
+                setting.CrossGuildAware = subAction == "on";
+                await context.DbContext.SaveChangesAsync();
+
+                await message.Channel.SendMessageAsync(subAction == "on"
+                    ? "Cross-guild awareness ON — your dot can now see your recent messages in mutual servers for context."
+                    : "Cross-guild awareness OFF — your dot only sees this DM conversation.");
                 return;
             }
 

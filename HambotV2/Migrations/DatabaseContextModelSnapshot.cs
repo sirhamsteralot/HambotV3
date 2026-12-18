@@ -201,6 +201,9 @@ namespace HambotV2.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("numeric(20,0)");
 
+                    b.Property<bool>("CrossGuildAware")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("DailyDigestEnabled")
                         .HasColumnType("boolean");
 

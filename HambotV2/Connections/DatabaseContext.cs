@@ -456,6 +456,9 @@ namespace HambotV2.Connections
 
             /// <summary>Comma-separated memory keys/topics the dot must never remember ("never remember X").</summary>
             public string? MemoryExclusions { get; set; }
+
+            /// <summary>Opt-in: the dot may read the user's recent messages in mutual guilds for context (FR-251).</summary>
+            public bool CrossGuildAware { get; set; }
         }
 
         /// <summary>
