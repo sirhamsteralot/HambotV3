@@ -23,6 +23,18 @@ namespace BotTests
             return commandService;
         }
 
+        /// <summary>
+        /// A fixed small command set (hello + help), so the single-page help path stays covered
+        /// no matter how many commands the full registry gains.
+        /// </summary>
+        private static CommandService CreateSmallRegisteredService()
+        {
+            var commandService = new CommandService();
+            commandService.RegisterCommand("hello", new HelloWorld());
+            commandService.RegisterCommand("help", new HelpCommand(commandService, new PermissionsService()));
+            return commandService;
+        }
+
         private static async Task<List<string>> ExecuteHelpAll(CommandService commandService, DatabaseContext database, string content, ulong authorId, ulong? guildOwnerId = null, ulong? botOwnerId = null, ulong? guildId = DiscordTestDoubles.DefaultGuildId)
         {
             var sentMessages = new List<string>();
@@ -223,15 +235,17 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Help_List_For_Low_Tier_User_Shows_Available_Commands()
+        public async Task Help_List_For_Low_Tier_User_Stays_On_One_Page_Without_Indicator()
         {
-            var commandService = CreateRegisteredService();
+            // The fixed small fixture keeps this on one page regardless of the full registry's size.
+            var commandService = CreateSmallRegisteredService();
             var database = DiscordTestDoubles.CreateDatabase();
 
             List<string> replies = await ExecuteHelpAll(commandService, database, "!help", authorId: RandomUser, guildOwnerId: GuildOwner);
 
-            Assert.IsTrue(replies.Count >= 1);
-            StringAssert.Contains(replies[0], "Available commands");
+            Assert.AreEqual(1, replies.Count);
+            Assert.IsFalse(replies[0].Contains("page 1 of"), "A single page must keep the old header without a page indicator");
+            StringAssert.Contains(replies[0], "Available commands:");
         }
 
         [TestMethod]
@@ -285,6 +299,24 @@ namespace BotTests
 
             StringAssert.Contains(sentMessages[0], "page 2 of");
             Assert.IsNotNull(sentComponents[0], "A multi-page list attaches the previous/next buttons");
+        }
+
+        [TestMethod]
+        public async Task Help_SinglePage_List_Has_No_Pagination_Buttons()
+        {
+            // The fixed small fixture stays on one page regardless of the full registry's size.
+            var commandService = CreateSmallRegisteredService();
+            var database = DiscordTestDoubles.CreateDatabase();
+            var sentMessages = new List<string>();
+            var sentComponents = new List<MessageComponent?>();
+
+            var message = DiscordTestDoubles.CreateGuildMessage("!help", RandomUser, GuildOwner, sentMessages, sentComponents: sentComponents);
+            var context = DiscordTestDoubles.CreateContext(database, GuildOwner);
+
+            await commandService.Commands["help"].ExecuteCommand(message.Object, context);
+
+            Assert.AreEqual(1, sentMessages.Count);
+            Assert.IsNull(sentComponents[0], "A single-page list has no buttons to attach");
         }
 
         [TestMethod]

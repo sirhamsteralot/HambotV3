@@ -40,6 +40,9 @@ namespace HambotV2.Commands
 
         private static readonly HttpClient Client = new();
 
+        /// <summary>Redirect-following is disabled here so the validated path can check every hop itself.</summary>
+        private static readonly HttpClient NoRedirectClient = new(new HttpClientHandler { AllowAutoRedirect = false });
+
         public async Task<string> DownloadTextAsync(string url, long maxBytes, CancellationToken cancellationToken = default)
         {
             byte[] data = await DownloadBytesAsync(url, maxBytes, cancellationToken);
@@ -92,7 +95,7 @@ namespace HambotV2.Commands
                 if (!await allowTarget(current))
                     throw new HttpRequestException($"The download target '{current}' was rejected by the URL policy.");
 
-                using HttpResponseMessage response = await Client.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using HttpResponseMessage response = await NoRedirectClient.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
                 if (IsRedirect(response.StatusCode) && response.Headers.Location is { } location)
                 {

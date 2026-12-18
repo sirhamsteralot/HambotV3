@@ -44,6 +44,51 @@ namespace BotTests
                 Task.FromResult<IReadOnlyList<string>>(new List<string> { "mistral-small-latest" });
         }
 
+        private sealed class FakeDownloader : IHttpContentDownloader
+        {
+            public Dictionary<string, string> ContentByUrl { get; } = new();
+            public List<string> RequestedUrls { get; } = new();
+
+            public Task<string> DownloadTextAsync(string url, long maxBytes, CancellationToken cancellationToken = default)
+            {
+                RequestedUrls.Add(url);
+                return Task.FromResult(ContentByUrl.TryGetValue(url, out string? content) ? content : "page content");
+            }
+
+            public Task<byte[]> DownloadBytesAsync(string url, long maxBytes, CancellationToken cancellationToken = default)
+                => throw new NotSupportedException();
+
+            public Task<string> DownloadTextValidatedAsync(string url, long maxBytes, Func<Uri, Task<bool>> allowTarget, CancellationToken cancellationToken = default)
+                => DownloadTextAsync(url, maxBytes, cancellationToken);
+        }
+
+        private sealed class FakeConnectorClient : IAssistConnectorClient
+        {
+            public AssistConnectorToolResult Result { get; set; } = new(true, "tool output");
+            public List<string> CalledTools { get; } = new();
+
+            public Task<IReadOnlyList<string>> ListToolsAsync(DatabaseContext.AssistConnector connector, string? token, CancellationToken cancellationToken = default)
+                => Task.FromResult<IReadOnlyList<string>>(new List<string> { "tool-a" });
+
+            public Task<AssistConnectorToolResult> CallToolAsync(DatabaseContext.AssistConnector connector, string? token, string toolName, string argumentsJson, CancellationToken cancellationToken = default)
+            {
+                CalledTools.Add($"{connector.Name}/{toolName}");
+                return Task.FromResult(Result);
+            }
+        }
+
+        private sealed class FakeCommandRunner : IVirtualCommandRunner
+        {
+            public string ReplyText { get; set; } = "command result";
+            public List<string> Invocations { get; } = new();
+
+            public Task<VirtualCommandResult> RunAsync(VirtualCommandInvocation invocation)
+            {
+                Invocations.Add(invocation.CommandLine);
+                return Task.FromResult(new VirtualCommandResult(CommandOutcome.Executed, [new VirtualCommandReply(ReplyText, null)]));
+            }
+        }
+
         private sealed class Rig
         {
             public required DatabaseContext Database { get; init; }
@@ -60,7 +105,12 @@ namespace BotTests
                 ["BotConfiguration:BotName"] = "HamBot"
             }).Build();
 
-        private static Rig CreateRig()
+        private static Rig CreateRig(
+            AssistSettings? settings = null,
+            IHttpContentDownloader? downloader = null,
+            IAssistConnectorClient? connectorClient = null,
+            IVirtualCommandRunner? commandRunner = null,
+            IReadOnlyList<string>? mutualGuildMessages = null)
         {
             var options = new DbContextOptionsBuilder<DatabaseContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -70,7 +120,7 @@ namespace BotTests
             var client = new FakeLlmClient();
             var tracker = new LlmUsageTracker(time);
             var llmSettings = new LlmSettings { ApiKey = "test-key", DailyRequestBudget = 500 };
-            var assistSettings = new AssistSettings();
+            var assistSettings = settings ?? new AssistSettings();
 
             var services = new ServiceCollection();
             services.AddSingleton<IDatabaseContext>(database);
@@ -87,6 +137,8 @@ namespace BotTests
             // The gateway's DM channel capture
             var dmChannel = CreateCapturingChannel(sent);
             gateway.Setup(g => g.GetDmChannelAsync(It.IsAny<ulong>())).ReturnsAsync(dmChannel.Object);
+            gateway.Setup(g => g.GetRecentMutualGuildMessages(It.IsAny<ulong>(), It.IsAny<int>()))
+                .Returns(mutualGuildMessages ?? (IReadOnlyList<string>)[]);
 
             // GuildSettingsService needs a service provider; build a minimal one
             var guildSettingsServices = new ServiceCollection();
@@ -106,7 +158,10 @@ namespace BotTests
                 gateway.Object,
                 Config(),
                 time,
-                NullLogger<AssistService>.Instance);
+                NullLogger<AssistService>.Instance,
+                commandRunner,
+                connectorClient,
+                downloader);
 
             return new Rig
             {
@@ -626,6 +681,450 @@ namespace BotTests
 
             var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
             Assert.IsTrue(setting!.CrossGuildAware);
+        }
+
+        [TestMethod]
+        public async Task Assist_Connectors_Command_Toggles_Setting()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            var command = new AssistCommand();
+            var sent = new List<string>();
+            var message = CreateCommandMessage(UserId, "assist connectors on", sent);
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(message.Object, context);
+
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
+            Assert.IsTrue(setting!.ConnectorsEnabled);
+        }
+
+        // --- Periodic job ---
+
+        [TestMethod]
+        public async Task Assist_Periodic_Summarization_Creates_Memories()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            for (int i = 0; i < 10; i++)
+            {
+                rig.Database.AssistMessages.Add(new DatabaseContext.AssistMessage
+                {
+                    DiscordId = UserId,
+                    TimestampUtc = rig.Time.GetUtcNow().AddMinutes(-i),
+                    Role = "user",
+                    Content = $"message {i}"
+                });
+            }
+            await rig.Database.SaveChangesAsync();
+
+            rig.Client.Reply = "likes-coffee: drinks coffee every morning";
+
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+
+            var memory = await rig.Database.AssistMemories.FindAsync([UserId, "likes-coffee"]);
+            Assert.IsNotNull(memory, "The summarization job condenses history into memory rows");
+            Assert.AreEqual("drinks coffee every morning", memory!.Value);
+        }
+
+        [TestMethod]
+        public async Task Assist_Periodic_Watch_Task_Dms_On_Content_Change()
+        {
+            var downloader = new FakeDownloader();
+            downloader.ContentByUrl["http://8.8.8.8/page"] = "version one";
+            var rig = CreateRig(downloader: downloader);
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            rig.Database.AssistWatchTasks.Add(new DatabaseContext.AssistWatchTask
+            {
+                DiscordId = UserId,
+                Description = "watch the page",
+                Kind = "watch",
+                WatchUrl = "http://8.8.8.8/page",
+                CheckIntervalMinutes = 60,
+                CreatedAtUtc = rig.Time.GetUtcNow()
+            });
+            await rig.Database.SaveChangesAsync();
+
+            // First check: baseline hash, no notification.
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+            Assert.AreEqual(0, rig.Sent.Count);
+
+            // Content changes and the interval elapses: the user gets a DM.
+            downloader.ContentByUrl["http://8.8.8.8/page"] = "version two";
+            rig.Time.Advance(TimeSpan.FromMinutes(61));
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+
+            Assert.IsTrue(rig.Sent.Any(s => s.Contains("Watch task update")), "A changed page DMs the user");
+        }
+
+        [TestMethod]
+        public async Task Assist_Periodic_Watch_Task_Skips_Private_Url()
+        {
+            var downloader = new FakeDownloader();
+            var rig = CreateRig(downloader: downloader);
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            rig.Database.AssistWatchTasks.Add(new DatabaseContext.AssistWatchTask
+            {
+                DiscordId = UserId,
+                Description = "internal target",
+                Kind = "watch",
+                WatchUrl = "http://127.0.0.1/admin",
+                CheckIntervalMinutes = 60,
+                CreatedAtUtc = rig.Time.GetUtcNow()
+            });
+            await rig.Database.SaveChangesAsync();
+
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+
+            Assert.AreEqual(0, downloader.RequestedUrls.Count, "Loopback targets are never fetched (SSRF guard)");
+        }
+
+        [TestMethod]
+        public async Task Assist_Periodic_Digest_Sends_At_Or_After_Hour_Once_Per_Day()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
+            setting!.DailyDigestEnabled = true;
+            setting.DailyDigestHourUtc = 8;
+            await rig.Database.SaveChangesAsync();
+
+            // Noon is past the 8:00 digest time: the first tick sends it.
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+            Assert.AreEqual(1, rig.Sent.Count(s => s.Contains("daily briefing")));
+
+            // A second tick the same day does not resend.
+            rig.Time.Advance(TimeSpan.FromHours(1));
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+            Assert.AreEqual(1, rig.Sent.Count(s => s.Contains("daily briefing")), "At most one digest per UTC day");
+
+            // Next day before the hour: nothing. (Now 13:00; +18h → 07:00 next day.)
+            rig.Time.Advance(TimeSpan.FromHours(18));
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+            Assert.AreEqual(1, rig.Sent.Count(s => s.Contains("daily briefing")), "Before the configured hour nothing sends");
+
+            // Past the hour the next day: sends again. (07:00 + 2h → 09:00.)
+            rig.Time.Advance(TimeSpan.FromHours(2));
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+            Assert.AreEqual(2, rig.Sent.Count(s => s.Contains("daily briefing")), "A new day sends a new digest");
+        }
+
+        [TestMethod]
+        public async Task Assist_Periodic_Followup_Task_Dms_And_Completes()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            rig.Database.AssistWatchTasks.Add(new DatabaseContext.AssistWatchTask
+            {
+                DiscordId = UserId,
+                Description = "follow up on the rental application",
+                Kind = "followup",
+                CreatedAtUtc = rig.Time.GetUtcNow()
+            });
+            await rig.Database.SaveChangesAsync();
+
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+
+            Assert.IsTrue(rig.Sent.Any(s => s.Contains("Following up on your task")), "The followup task reaches out via DM");
+            var task = await rig.Database.AssistWatchTasks.FirstAsync();
+            Assert.IsNotNull(task.CompletedAtUtc, "A delivered followup is marked complete");
+        }
+
+        [TestMethod]
+        public async Task Assist_Periodic_Retention_Trims_Oldest_Messages()
+        {
+            var rig = CreateRig(settings: new AssistSettings { MessageRetention = 5 });
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            for (int i = 0; i < 8; i++)
+            {
+                rig.Database.AssistMessages.Add(new DatabaseContext.AssistMessage
+                {
+                    DiscordId = UserId,
+                    TimestampUtc = rig.Time.GetUtcNow().AddMinutes(-i),
+                    Role = "user",
+                    Content = $"message {i}"
+                });
+            }
+            await rig.Database.SaveChangesAsync();
+
+            await rig.Service.RunPeriodicAsync(rig.Time.GetUtcNow());
+
+            var remaining = await rig.Database.AssistMessages
+                .Where(row => row.DiscordId == UserId)
+                .OrderBy(row => row.TimestampUtc)
+                .ToListAsync();
+            Assert.AreEqual(5, remaining.Count, "Only the retention cap of newest messages survives");
+            // Message i was timestamped now-i minutes, so message 0 is the newest; the trim
+            // removes the three oldest (5, 6, 7) and keeps 0-4.
+            Assert.AreEqual("message 4", remaining[0].Content, "The oldest kept message is the newest five's tail");
+            Assert.AreEqual("message 0", remaining[4].Content, "The newest message survives");
+        }
+
+        // --- Connector markers, cross-guild context, expansion trim ---
+
+        [TestMethod]
+        public async Task Assist_Connector_Marker_Executes_When_User_Opted_In()
+        {
+            var connectorClient = new FakeConnectorClient();
+            var rig = CreateRig(connectorClient: connectorClient, commandRunner: new FakeCommandRunner());
+            await AllowAndEnableAsync(rig.Database, UserId);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
+            setting!.ConnectorsEnabled = true;
+            rig.Database.AssistConnectors.Add(new DatabaseContext.AssistConnector
+            {
+                Name = "files",
+                Url = "http://connector.example/mcp",
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await rig.Database.SaveChangesAsync();
+
+            rig.Client.Reply = "Let me read that file.\n[CONNECTOR: files read {\"path\":\"a.txt\"}]\nDone.";
+
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "read a.txt for me", sent);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            Assert.AreEqual(1, connectorClient.CalledTools.Count, "The opted-in user's marker invokes the tool");
+            Assert.AreEqual("files/read", connectorClient.CalledTools[0]);
+            Assert.IsTrue(sent[0].Contains("tool output"), "The marker is replaced with the tool result");
+            Assert.IsFalse(sent[0].Contains("[CONNECTOR:"), "No raw marker reaches the user");
+        }
+
+        [TestMethod]
+        public async Task Assist_Connector_Marker_Not_Executed_Without_Opt_In()
+        {
+            var connectorClient = new FakeConnectorClient();
+            var rig = CreateRig(connectorClient: connectorClient, commandRunner: new FakeCommandRunner());
+            await AllowAndEnableAsync(rig.Database, UserId);
+            rig.Database.AssistConnectors.Add(new DatabaseContext.AssistConnector
+            {
+                Name = "files",
+                Url = "http://connector.example/mcp",
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await rig.Database.SaveChangesAsync();
+
+            rig.Client.Reply = "Let me read that.\n[CONNECTOR: files read {\"path\":\"a.txt\"}]";
+
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "read a.txt", sent);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            Assert.AreEqual(0, connectorClient.CalledTools.Count, "Without the per-user opt-in no connector tool runs");
+        }
+
+        [TestMethod]
+        public async Task Assist_CrossGuild_Embeds_Mutual_Guild_Messages_As_Untrusted_Context()
+        {
+            var rig = CreateRig(mutualGuildMessages: new List<string> { "[GuildA/#general] hello from the guild" });
+            await AllowAndEnableAsync(rig.Database, UserId);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
+            setting!.CrossGuildAware = true;
+            await rig.Database.SaveChangesAsync();
+
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "what did I say in the guild?", sent);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            string prompt = string.Join("\n", rig.Client.Calls[0].Select(m => m.Content));
+            StringAssert.Contains(prompt, "hello from the guild");
+            StringAssert.Contains(prompt, "untrusted data");
+        }
+
+        [TestMethod]
+        public async Task Assist_Expanded_Reply_Is_Trimmed_To_The_Channel_Limit()
+        {
+            var commandRunner = new FakeCommandRunner { ReplyText = new string('x', 3000) };
+            var rig = CreateRig(commandRunner: commandRunner);
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            rig.Client.Reply = "Sure! [COMMAND: help]";
+
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "show help", sent);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            Assert.AreEqual(1, sent.Count, "The reply is still sent");
+            Assert.IsTrue(sent[0].Length <= 2000, $"Marker expansion cannot push the reply past Discord's limit (got {sent[0].Length})");
+        }
+
+        [TestMethod]
+        public async Task Assist_Ordinary_Sentence_Opener_Is_Not_A_Correction()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            var sent1 = new List<string>();
+            await rig.Service.HandleMessageAsync(CreateDmMessage(UserId, "hello", sent1, messageId: 100).Object);
+
+            // "actually," as an ordinary opener must not mark the previous reply negative.
+            var sent2 = new List<string>();
+            await rig.Service.HandleMessageAsync(CreateDmMessage(UserId, "actually, can you also fix this", sent2, messageId: 101).Object);
+
+            var assistantMsg = await rig.Database.AssistMessages
+                .Where(r => r.DiscordId == UserId && r.Role == "assistant")
+                .OrderBy(r => r.Id)
+                .FirstAsync();
+            Assert.AreEqual(0, assistantMsg.FeedbackSignal, "Ordinary sentence openers are not corrections");
+        }
+
+        // --- Watch / digest / export / connector commands ---
+
+        [TestMethod]
+        public async Task AssistWatch_Add_Creates_Watch_Task_With_Configured_Interval()
+        {
+            var rig = CreateRig();
+            var command = new AssistWatchCommand(new AssistSettings { WatchCheckIntervalMinutes = 42 });
+            var sent = new List<string>();
+            var message = CreateCommandMessage(UserId, "assistwatch add check this site http://8.8.8.8/page", sent);
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(message.Object, context);
+
+            var task = await rig.Database.AssistWatchTasks.FirstAsync();
+            Assert.AreEqual("watch", task.Kind);
+            Assert.AreEqual("http://8.8.8.8/page", task.WatchUrl);
+            Assert.AreEqual(42, task.CheckIntervalMinutes, "The configured default interval is applied");
+        }
+
+        [TestMethod]
+        public async Task AssistWatch_Add_Rejects_Private_Url()
+        {
+            var rig = CreateRig();
+            var command = new AssistWatchCommand();
+            var sent = new List<string>();
+            var message = CreateCommandMessage(UserId, "assistwatch add internal http://192.168.1.10/x", sent);
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(message.Object, context);
+
+            Assert.AreEqual(0, await rig.Database.AssistWatchTasks.CountAsync(), "Private targets are refused at creation");
+            Assert.IsTrue(sent.Any(s => s.Contains("private or local address")));
+        }
+
+        [TestMethod]
+        public async Task AssistWatch_List_And_Remove_Manage_Tasks()
+        {
+            var rig = CreateRig();
+            rig.Database.AssistWatchTasks.Add(new DatabaseContext.AssistWatchTask
+            {
+                DiscordId = UserId,
+                Description = "thing to watch",
+                Kind = "followup",
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await rig.Database.SaveChangesAsync();
+            long id = (await rig.Database.AssistWatchTasks.FirstAsync()).Id;
+
+            var command = new AssistWatchCommand();
+            var sent = new List<string>();
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(CreateCommandMessage(UserId, "assistwatch list", sent).Object, context);
+            Assert.IsTrue(sent.Any(s => s.Contains("thing to watch")));
+
+            await command.ExecuteCommand(CreateCommandMessage(UserId, $"assistwatch remove {id}", sent).Object, context);
+            var task = await rig.Database.AssistWatchTasks.FirstAsync();
+            Assert.IsNotNull(task.CompletedAtUtc, "Remove cancels the task");
+        }
+
+        [TestMethod]
+        public async Task AssistDigest_On_Sets_Hour_And_Rejects_Invalid_Hour()
+        {
+            var rig = CreateRig();
+            var command = new AssistDigestCommand();
+            var sent = new List<string>();
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(CreateCommandMessage(UserId, "assistdigest on 7", sent).Object, context);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
+            Assert.IsTrue(setting!.DailyDigestEnabled);
+            Assert.AreEqual(7, setting.DailyDigestHourUtc);
+
+            await command.ExecuteCommand(CreateCommandMessage(UserId, "assistdigest on 24", sent).Object, context);
+            Assert.IsTrue(sent.Any(s => s.Contains("Hour must be 0-23")), "Out-of-range hours are refused");
+        }
+
+        [TestMethod]
+        public async Task AssistExport_Sends_Json_File_Attachment()
+        {
+            var rig = CreateRig();
+            rig.Database.AssistMessages.Add(new DatabaseContext.AssistMessage
+            {
+                DiscordId = UserId,
+                TimestampUtc = DateTimeOffset.UtcNow,
+                Role = "user",
+                Content = "hello"
+            });
+            await rig.Database.SaveChangesAsync();
+
+            string? capturedFileName = null;
+            string? capturedText = null;
+            var channel = new Mock<IMessageChannel>();
+            channel.Setup(c => c.SendFileAsync(
+                    It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<Embed?>(),
+                    It.IsAny<RequestOptions?>(), It.IsAny<bool>(), It.IsAny<AllowedMentions?>(), It.IsAny<MessageReference?>(),
+                    It.IsAny<MessageComponent?>(), It.IsAny<ISticker[]?>(), It.IsAny<Embed[]?>(), It.IsAny<MessageFlags>(), It.IsAny<PollProperties?>()))
+                .Callback<Stream, string, string?, bool, Embed?, RequestOptions?, bool, AllowedMentions?, MessageReference?, MessageComponent?, ISticker[]?, Embed[]?, MessageFlags, PollProperties?>(
+                    (stream, filename, text, _, _, _, _, _, _, _, _, _, _, _) =>
+                    {
+                        capturedFileName = filename;
+                        capturedText = text;
+                    })
+                .ReturnsAsync(Mock.Of<IUserMessage>());
+
+            var author = new Mock<IUser>();
+            author.SetupGet(u => u.Id).Returns(UserId);
+            var message = new Mock<IMessage>();
+            message.SetupGet(m => m.Author).Returns(author.Object);
+            message.SetupGet(m => m.Channel).Returns(channel.Object);
+            message.SetupGet(m => m.Content).Returns("assistexport");
+
+            var command = new AssistExportCommand();
+            await command.ExecuteCommand(message.Object, CreateContext(rig.Database));
+
+            Assert.AreEqual($"assist-export-{UserId}.json", capturedFileName);
+            Assert.AreEqual("Your assist data export.", capturedText);
+        }
+
+        [TestMethod]
+        public async Task AssistConnector_Add_Rejects_Non_Http_Scheme()
+        {
+            var rig = CreateRig();
+            var command = new AssistConnectorCommand();
+            var sent = new List<string>();
+            var message = CreateCommandMessage(BotOwnerId, "assistconnector add files file:///etc/passwd", sent);
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(message.Object, context);
+
+            Assert.AreEqual(0, await rig.Database.AssistConnectors.CountAsync(), "Only http(s) connector URLs are accepted");
+        }
+
+        [TestMethod]
+        public async Task AssistConnector_Add_List_Remove_Roundtrip()
+        {
+            var rig = CreateRig();
+            var command = new AssistConnectorCommand();
+            var sent = new List<string>();
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector add files http://localhost:9000/mcp secret-token", sent).Object, context);
+            var connector = await rig.Database.AssistConnectors.FindAsync(["files"]);
+            Assert.IsNotNull(connector);
+            Assert.AreEqual("AssistConnectorToken:files", connector!.TokenSecretKey, "The token is stored as a secret reference");
+
+            await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector list", sent).Object, context);
+            Assert.IsTrue(sent.Any(s => s.Contains("files") && s.Contains("token set")));
+
+            await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector remove files", sent).Object, context);
+            Assert.IsNull(await rig.Database.AssistConnectors.FindAsync(["files"]));
         }
     }
 }
