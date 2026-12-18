@@ -261,13 +261,20 @@ namespace HambotV2.Llm
             return builder.ToString().TrimEnd();
         }
 
-        /// <summary>Builds the memories block from the user's DotMemory rows.</summary>
+        /// <summary>Builds the memories block from the user's DotMemory rows, excluding never-remember topics.</summary>
         private async Task<string> BuildMemoriesAsync(IDatabaseContext database, ulong userId, CancellationToken cancellationToken)
         {
+            var setting = await database.DotUserSettings.FindAsync([userId], cancellationToken);
+            var exclusions = setting?.MemoryExclusions?
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+
             List<DatabaseContext.DotMemory> memories = await database.DotMemories
                 .Where(row => row.DiscordId == userId)
                 .OrderBy(row => row.Key)
                 .ToListAsync(cancellationToken);
+
+            memories = memories.Where(row => !exclusions.Contains(row.Key)).ToList();
 
             if (memories.Count == 0)
                 return string.Empty;
@@ -328,6 +335,12 @@ namespace HambotV2.Llm
             if (response is null || response.Content.Trim().Equals("NOTHING", StringComparison.OrdinalIgnoreCase))
                 return;
 
+            // Respect the user's never-remember topics.
+            var userSetting = await database.DotUserSettings.FindAsync([userId], cancellationToken);
+            var exclusions = userSetting?.MemoryExclusions?
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+
             foreach (string line in response.Content.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 int separator = line.IndexOf(':');
@@ -336,6 +349,8 @@ namespace HambotV2.Llm
                 string key = line[..separator].Trim().ToLowerInvariant();
                 string value = line[(separator + 1)..].Trim();
                 if (key.Length == 0 || key.Length > DatabaseContext.DotMemory.MaxKeyLength || value.Length == 0 || value.Length > DatabaseContext.DotMemory.MaxValueLength)
+                    continue;
+                if (exclusions.Contains(key))
                     continue;
 
                 var existing = await database.DotMemories.FindAsync([userId, key], cancellationToken);

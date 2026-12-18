@@ -207,6 +207,9 @@ namespace HambotV2.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("MemoryExclusions")
+                        .HasColumnType("text");
+
                     b.Property<string>("Persona")
                         .HasColumnType("text");
 

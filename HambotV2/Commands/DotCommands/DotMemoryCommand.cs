@@ -7,13 +7,14 @@ namespace HambotV2.Commands.DotCommands
     /// <summary>
     /// User control over the dot's persistent memory (FR-235): <c>!dotmemory list</c> shows the
     /// remembered facts, <c>!dotmemory forget &lt;key&gt;</c> removes one, <c>!dotmemory clear</c>
-    /// removes all. Tier 0, DM-usable.
+    /// removes all, <c>!dotmemory exclude &lt;topic&gt;</c> adds a never-remember topic, and
+    /// <c>!dotmemory include &lt;topic&gt;</c> removes one. Tier 0, DM-usable.
     /// </summary>
     internal sealed class DotMemoryCommand : ICommand
     {
         public string Name => "dotmemory";
-        public string Description => "Lists, forgets, or clears your dot's remembered facts";
-        public string Usage => "dotmemory [list|forget <key>|clear]";
+        public string Description => "Lists, forgets, clears, or excludes topics from your dot's memory";
+        public string Usage => "dotmemory [list|forget <key>|clear|exclude <topic>|include <topic>]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 
@@ -32,13 +33,22 @@ namespace HambotV2.Commands.DotCommands
                             .Where(row => row.DiscordId == userId)
                             .OrderBy(row => row.Key)
                             .ToListAsync();
-                        if (memories.Count == 0)
+                        var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+                        var exclusions = setting?.MemoryExclusions?
+                            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                            .ToList() ?? [];
+
+                        if (memories.Count == 0 && exclusions.Count == 0)
                         {
                             await message.Channel.SendMessageAsync("Your dot has no memories yet.");
                             return;
                         }
-                        string list = string.Join("\n", memories.Select(row => $"- **{row.Key}**: {row.Value}"));
-                        await message.Channel.SendMessageAsync($"Your dot remembers:\n{list}");
+                        var reply = new System.Text.StringBuilder();
+                        if (memories.Count > 0)
+                            reply.AppendLine("Your dot remembers:\n" + string.Join("\n", memories.Select(row => $"- **{row.Key}**: {row.Value}")));
+                        if (exclusions.Count > 0)
+                            reply.AppendLine("Never-remember topics: " + string.Join(", ", exclusions));
+                        await message.Channel.SendMessageAsync(reply.ToString().TrimEnd());
                         return;
                     }
                 case "forget":
@@ -68,6 +78,53 @@ namespace HambotV2.Commands.DotCommands
                         context.DbContext.DotMemories.RemoveRange(memories);
                         await context.DbContext.SaveChangesAsync();
                         await message.Channel.SendMessageAsync($"Cleared {memories.Count} memories.");
+                        return;
+                    }
+                case "exclude":
+                    {
+                        string? topic = arguments.GetJoined(1)?.ToLowerInvariant();
+                        if (string.IsNullOrWhiteSpace(topic))
+                        {
+                            await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                            return;
+                        }
+                        var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+                        if (setting is null)
+                        {
+                            setting = new DatabaseContext.DotUserSetting { DiscordId = userId };
+                            context.DbContext.DotUserSettings.Add(setting);
+                        }
+                        var exclusions = setting.MemoryExclusions?
+                            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                            .ToList() ?? [];
+                        if (!exclusions.Contains(topic))
+                            exclusions.Add(topic);
+                        setting.MemoryExclusions = string.Join(",", exclusions);
+                        await context.DbContext.SaveChangesAsync();
+                        await message.Channel.SendMessageAsync($"Your dot will never remember: **{topic}**.");
+                        return;
+                    }
+                case "include":
+                    {
+                        string? topic = arguments.GetJoined(1)?.ToLowerInvariant();
+                        if (string.IsNullOrWhiteSpace(topic))
+                        {
+                            await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                            return;
+                        }
+                        var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+                        if (setting?.MemoryExclusions is null)
+                        {
+                            await message.Channel.SendMessageAsync($"'{topic}' is not excluded.");
+                            return;
+                        }
+                        var exclusions = setting.MemoryExclusions
+                            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                            .ToList();
+                        exclusions.Remove(topic);
+                        setting.MemoryExclusions = exclusions.Count > 0 ? string.Join(",", exclusions) : null;
+                        await context.DbContext.SaveChangesAsync();
+                        await message.Channel.SendMessageAsync($"Your dot can remember **{topic}** again.");
                         return;
                     }
                 default:

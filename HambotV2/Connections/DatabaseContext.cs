@@ -453,6 +453,9 @@ namespace HambotV2.Connections
 
             /// <summary>UTC hour (0-23) at which the daily digest is sent; null = the configured default.</summary>
             public int? DailyDigestHourUtc { get; set; }
+
+            /// <summary>Comma-separated memory keys/topics the dot must never remember ("never remember X").</summary>
+            public string? MemoryExclusions { get; set; }
         }
 
         /// <summary>
