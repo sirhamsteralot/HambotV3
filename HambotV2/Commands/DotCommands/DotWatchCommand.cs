@@ -1,0 +1,102 @@
+using Discord;
+using HambotV2.Connections;
+using Microsoft.EntityFrameworkCore;
+
+namespace HambotV2.Commands.DotCommands
+{
+    /// <summary>
+    /// Watch-task management (FR-237): <c>!dotwatch add &lt;description&gt; [url]</c> creates a
+    /// proactive task, <c>!dotwatch list</c> shows active tasks, <c>!dotwatch remove &lt;id&gt;</c>
+    /// cancels one. Tier 0, DM-usable.
+    /// </summary>
+    internal sealed class DotWatchCommand : ICommand
+    {
+        public string Name => "dotwatch";
+        public string Description => "Manages your dot's watch tasks (proactive monitoring)";
+        public string Usage => "dotwatch [list|add <description> [url]|remove <id>]";
+        public int DefaultPermissionTier => PermissionTier.Everyone;
+        public CommandCategory Category => CommandCategory.Llm;
+
+        public async Task ExecuteCommand(IMessage message, ICommandContext context)
+        {
+            ulong userId = message.Author.Id;
+            var arguments = CommandArguments.Parse(message.Content);
+            string? action = arguments.Get(0)?.ToLowerInvariant();
+
+            switch (action)
+            {
+                case null:
+                case "list":
+                    {
+                        var tasks = await context.DbContext.DotWatchTasks
+                            .Where(row => row.DiscordId == userId && row.CompletedAtUtc == null)
+                            .OrderBy(row => row.CreatedAtUtc)
+                            .ToListAsync();
+                        if (tasks.Count == 0)
+                        {
+                            await message.Channel.SendMessageAsync("No active watch tasks.");
+                            return;
+                        }
+                        string list = string.Join("\n", tasks.Select(row => $"- #{row.Id} [{row.Kind}] {row.Description}"));
+                        await message.Channel.SendMessageAsync($"Active watch tasks:\n{list}");
+                        return;
+                    }
+                case "add":
+                    {
+                        string? description = arguments.GetJoined(1);
+                        if (string.IsNullOrWhiteSpace(description))
+                        {
+                            await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                            return;
+                        }
+
+                        // A trailing URL switches the task to web-monitoring kind.
+                        string kind = "followup";
+                        string? watchUrl = null;
+                        string[] parts = description.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        if (parts.Length > 1 && Uri.TryCreate(parts[^1], UriKind.Absolute, out Uri? uri) && (uri.Scheme == "http" || uri.Scheme == "https"))
+                        {
+                            watchUrl = uri.ToString();
+                            kind = "watch";
+                            description = string.Join(' ', parts[..^1]);
+                        }
+
+                        var task = new DatabaseContext.DotWatchTask
+                        {
+                            DiscordId = userId,
+                            Description = description,
+                            Kind = kind,
+                            WatchUrl = watchUrl,
+                            CreatedAtUtc = DateTimeOffset.UtcNow
+                        };
+                        context.DbContext.DotWatchTasks.Add(task);
+                        await context.DbContext.SaveChangesAsync();
+                        await message.Channel.SendMessageAsync($"Watch task #{task.Id} added: {description}{(watchUrl is null ? "" : $" ({watchUrl})")}");
+                        return;
+                    }
+                case "remove":
+                    {
+                        if (!arguments.TryGetInt(1, out int id))
+                        {
+                            await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                            return;
+                        }
+                        var task = await context.DbContext.DotWatchTasks
+                            .FirstOrDefaultAsync(row => row.Id == id && row.DiscordId == userId);
+                        if (task is null)
+                        {
+                            await message.Channel.SendMessageAsync($"No watch task #{id}.");
+                            return;
+                        }
+                        task.CompletedAtUtc = DateTimeOffset.UtcNow;
+                        await context.DbContext.SaveChangesAsync();
+                        await message.Channel.SendMessageAsync($"Watch task #{id} removed.");
+                        return;
+                    }
+                default:
+                    await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                    return;
+            }
+        }
+    }
+}

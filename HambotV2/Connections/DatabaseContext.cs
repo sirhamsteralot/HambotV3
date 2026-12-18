@@ -40,6 +40,18 @@ namespace HambotV2.Connections
 
         public DbSet<ReactionHighscore> ReactionHighscores { get; set; }
 
+        public DbSet<DotAllowedUser> DotAllowedUsers { get; set; }
+
+        public DbSet<DotUserSetting> DotUserSettings { get; set; }
+
+        public DbSet<DotMessage> DotMessages { get; set; }
+
+        public DbSet<DotMemory> DotMemories { get; set; }
+
+        public DbSet<DotWatchTask> DotWatchTasks { get; set; }
+
+        public DbSet<DotConnector> DotConnectors { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             // Per-guild scoping: tiers and settings are keyed per guild.
@@ -67,6 +79,18 @@ namespace HambotV2.Connections
             modelBuilder.Entity<ExcludedReactionMessage>().HasKey(row => new { row.GuildId, row.MessageId });
             modelBuilder.Entity<ReactionScore>().HasKey(row => new { row.GuildId, row.MessageId, row.EmojiKey, row.ReactorId });
             modelBuilder.Entity<ReactionHighscore>().HasKey(row => new { row.GuildId, row.EmojiKey, row.MessageId });
+            modelBuilder.Entity<DotAllowedUser>().HasKey(row => row.DiscordId);
+            modelBuilder.Entity<DotUserSetting>().HasKey(row => row.DiscordId);
+            modelBuilder.Entity<DotMessage>().HasKey(row => row.Id);
+            modelBuilder.Entity<DotMessage>().HasIndex(row => new { row.DiscordId, row.TimestampUtc });
+            modelBuilder.Entity<DotMemory>().HasKey(row => new { row.DiscordId, row.Key });
+            modelBuilder.Entity<DotMemory>().Property(row => row.Key).HasMaxLength(DotMemory.MaxKeyLength);
+            modelBuilder.Entity<DotMemory>().Property(row => row.Value).HasMaxLength(DotMemory.MaxValueLength);
+            modelBuilder.Entity<DotWatchTask>().HasKey(row => row.Id);
+            modelBuilder.Entity<DotWatchTask>().HasIndex(row => row.DiscordId);
+            modelBuilder.Entity<DotConnector>().HasKey(row => row.Name);
+            modelBuilder.Entity<DotConnector>().Property(row => row.Name).HasMaxLength(DotConnector.MaxNameLength);
+            modelBuilder.Entity<DotConnector>().Property(row => row.Url).HasMaxLength(DotConnector.MaxUrlLength);
         }
 
         public class User
@@ -389,6 +413,147 @@ namespace HambotV2.Connections
 
             /// <summary>The announcement post's message id in the highscore channel; null while the message has never led.</summary>
             public ulong? AnnouncementPostId { get; set; }
+        }
+
+        /// <summary>
+        /// A user designated by the bot owner to have a personal dot (§3.26, FR-231): the dot is
+        /// not self-service — only allowed users can opt in with <c>!dot on</c>. Keyed by Discord
+        /// id, global across guilds (the dot is a 1:1 DM relationship, not guild-scoped).
+        /// </summary>
+        public class DotAllowedUser
+        {
+            /// <summary>Discord ID of the allowed user.</summary>
+            public ulong DiscordId { get; set; }
+
+            /// <summary>Discord ID of the bot owner who granted access.</summary>
+            public ulong GrantedByDiscordId { get; set; }
+
+            public DateTimeOffset GrantedAtUtc { get; set; }
+        }
+
+        /// <summary>
+        /// Per-user dot settings (§3.26): opt-in state, persona override, read-only mode,
+        /// daily-digest opt-in, and memory-exclusion topics. Keyed by Discord id, global.
+        /// </summary>
+        public class DotUserSetting
+        {
+            public ulong DiscordId { get; set; }
+
+            /// <summary>Opt-in: the dot converses in this user's DMs; false = DMs are never read for the dot.</summary>
+            public bool Enabled { get; set; }
+
+            /// <summary>Per-user persona override shaping the dot's personality; null = the global persona chain.</summary>
+            public string? Persona { get; set; }
+
+            /// <summary>Read-only mode: the dot converses but takes no actions (no commands, no connectors).</summary>
+            public bool ReadOnly { get; set; }
+
+            /// <summary>Opt-in: the dot sends a morning digest DM with reminders, watch tasks, and an observation.</summary>
+            public bool DailyDigestEnabled { get; set; }
+
+            /// <summary>UTC hour (0-23) at which the daily digest is sent; null = the configured default.</summary>
+            public int? DailyDigestHourUtc { get; set; }
+        }
+
+        /// <summary>
+        /// One message of a user's dot DM thread (§3.26, FR-234): the conversation history the dot
+        /// reads for context. Raw DM content is persisted here as the conversation record — the
+        /// FR-159 exception is that LLM-derived summaries (DotMemory) may also be persisted.
+        /// </summary>
+        public class DotMessage
+        {
+            public long Id { get; set; }
+
+            /// <summary>Discord ID of the user whose DM thread this message belongs to.</summary>
+            public ulong DiscordId { get; set; }
+
+            public DateTimeOffset TimestampUtc { get; set; }
+
+            /// <summary>"user" or "assistant".</summary>
+            public string Role { get; set; } = string.Empty;
+
+            /// <summary>The message content; for attachments, a description of what was shared.</summary>
+            public string Content { get; set; } = string.Empty;
+
+            /// <summary>The Discord message id, for reaction-feedback correlation; null for proactive dot messages.</summary>
+            public ulong? DiscordMessageId { get; set; }
+        }
+
+        /// <summary>
+        /// One remembered fact or preference of a user's dot (§3.26, FR-235): LLM-derived summaries
+        /// persisted across conversations. The FR-159 exception — raw DM content is never stored as
+        /// memory, only model-derived summaries.
+        /// </summary>
+        public class DotMemory
+        {
+            public const int MaxKeyLength = 100;
+            public const int MaxValueLength = 2000;
+
+            /// <summary>Discord ID of the user this memory belongs to.</summary>
+            public ulong DiscordId { get; set; }
+
+            /// <summary>The memory key (a short lowercase label, e.g. "likes-coffee").</summary>
+            public string Key { get; set; } = string.Empty;
+
+            /// <summary>The remembered fact or preference.</summary>
+            public string Value { get; set; } = string.Empty;
+
+            public DateTimeOffset UpdatedAtUtc { get; set; }
+        }
+
+        /// <summary>
+        /// One proactive watch/monitoring task of a user's dot (§3.26, D3): "watch for X",
+        /// "follow up on Y", "check this site for updates". The dot acts on these without being asked.
+        /// </summary>
+        public class DotWatchTask
+        {
+            public long Id { get; set; }
+
+            /// <summary>Discord ID of the user this task belongs to.</summary>
+            public ulong DiscordId { get; set; }
+
+            /// <summary>The task description (what to watch or follow up on).</summary>
+            public string Description { get; set; } = string.Empty;
+
+            /// <summary>"watch" (periodic re-check) or "followup" (one-shot reach-out).</summary>
+            public string Kind { get; set; } = string.Empty;
+
+            /// <summary>For "watch" tasks: the URL to periodically re-fetch; null for non-web tasks.</summary>
+            public string? WatchUrl { get; set; }
+
+            /// <summary>For "watch" tasks: the last fetched content hash, to detect changes.</summary>
+            public string? LastContentHash { get; set; }
+
+            /// <summary>How often a "watch" task re-checks, in minutes.</summary>
+            public int CheckIntervalMinutes { get; set; } = 60;
+
+            public DateTimeOffset CreatedAtUtc { get; set; }
+
+            public DateTimeOffset? LastCheckedAtUtc { get; set; }
+
+            /// <summary>Set when the task is done or cancelled; null = active.</summary>
+            public DateTimeOffset? CompletedAtUtc { get; set; }
+        }
+
+        /// <summary>
+        /// One external MCP server registered by the bot owner (§3.26, D4): tools the dot can call
+        /// on the user's behalf. Tokens are stored as secrets, never in this row.
+        /// </summary>
+        public class DotConnector
+        {
+            public const int MaxNameLength = 64;
+            public const int MaxUrlLength = 500;
+
+            /// <summary>The connector name (lowercase, unique).</summary>
+            public string Name { get; set; } = string.Empty;
+
+            /// <summary>The MCP server URL.</summary>
+            public string Url { get; set; } = string.Empty;
+
+            /// <summary>Reference to the secret holding the auth token (a BotSetting key); null = no auth.</summary>
+            public string? TokenSecretKey { get; set; }
+
+            public DateTimeOffset CreatedAtUtc { get; set; }
         }
     }
 }

@@ -26,8 +26,8 @@ namespace HambotV2.Commands.LlmCommands
         }
 
         public string Name => "model";
-        public string Description => "Shows, lists, sets, or clears the LLM model override (global or per surface: chat/presence/bio)";
-        public string Usage => "model [list|clear|<name>|<chat|presence|bio> [clear|<name>]]";
+        public string Description => "Shows, lists, sets, or clears the LLM model override (global or per surface: chat/presence/bio/dot)";
+        public string Usage => "model [list|clear|<name>|<chat|presence|bio|dot> [clear|<name>]]";
         public int DefaultPermissionTier => PermissionTier.Admin;
         public CommandCategory Category => CommandCategory.Llm;
 
@@ -73,7 +73,7 @@ namespace HambotV2.Commands.LlmCommands
             }
 
             // A surface token scopes the operation to that surface; anything else is a model name for the global override.
-            if (LlmCommandSupport.TryParseSurface(first, out LlmSurface surface, includeChat: true))
+            if (LlmCommandSupport.TryParseSurface(first, out LlmSurface surface, includeChat: true, includeDot: true))
             {
                 string label = LlmCommandSupport.SurfaceLabel(surface);
 

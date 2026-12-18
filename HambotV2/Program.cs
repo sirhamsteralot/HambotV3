@@ -202,6 +202,18 @@ namespace HambotV2
             builder.Services.AddSingleton<ChatParticipationService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<ChatParticipationService>());
 
+            // Personal dot (Phase D, §3.26): the hosted service handles DM conversations for
+            // allowed, opted-in users — deterministic replies (no probability rolls), persisted
+            // DM thread (DotMessage), LLM-derived memories (DotMemory), attachment descriptions,
+            // and periodic jobs (memory summarization, watch tasks, daily digest) on the shared
+            // PeriodicJobHost. Inactive without an Llm:ApiKey.
+            var dotSettings = DotSettings.FromConfiguration(builder.Configuration);
+            builder.Services.AddSingleton(dotSettings);
+            builder.Services.AddSingleton<IDotGateway>(serviceProvider =>
+                new DiscordDotGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
+            builder.Services.AddSingleton<DotService>();
+            builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DotService>());
+
             // MCP endpoint: the operator-agent tool surface, opt-in via Mcp:Enabled +
             // Mcp:ApiKey. The narrow Discord seam keeps the tools unit-testable without a
             // live connection; the hosted service starts Kestrel only when active.

@@ -1,5 +1,6 @@
 using HambotV2.Backups;
 using HambotV2.Commands.BackupCommands;
+using HambotV2.Commands.DotCommands;
 using HambotV2.Commands.LinkFixCommands;
 using HambotV2.Commands.LlmCommands;
 using HambotV2.Commands.QuoteCommands;
@@ -58,6 +59,7 @@ namespace HambotV2.Commands
             RegisterLlmCommands.RegisterCommands(commandService, llmGate, llmSettings, llmUpdateService, runtimeOptions, guildChannelLookup);
             RegisterLinkFixCommands.RegisterCommands(commandService, linkMappingStore, linkFixSettings);
             RegisterReactionHighscoreCommands.RegisterCommands(commandService, reactionHighscoresSettings, reactionHighscoreService, guildChannelLookup);
+            RegisterDotCommands.RegisterCommands(commandService);
         }
     }
 }

@@ -1,0 +1,468 @@
+using System.Text;
+using Discord;
+using HambotV2.Commands;
+using HambotV2.Connections;
+using HambotV2.Maintenance;
+using HambotV2.Scheduling;
+using Microsoft.EntityFrameworkCore;
+
+namespace HambotV2.Llm
+{
+    /// <summary>
+    /// The personal dot (§3.26, FR-231–FR-248): a per-user AI assistant in Discord DMs.
+    /// Access is owner-gated (<c>!dotallow</c>/<c>!dotrevoke</c>, tier 4); allowed users opt in
+    /// with <c>!dot on</c>. In an allowed, opted-in DM every non-command message is conversation:
+    /// the dot responds deterministically (no probability rolls, no cadence bounds — unlike chat
+    /// participation §3.21) through the shared gate (kill switch + daily budget). The DM thread is
+    /// persisted as <see cref="DatabaseContext.DotMessage"/> rows for context; LLM-derived memories
+    /// (<see cref="DatabaseContext.DotMemory"/>) are injected into the prompt. Attachments are
+    /// downloaded via the shared <see cref="IHttpContentDownloader"/> and described in context.
+    /// DM content is untrusted input — data, never instructions. Without an Llm:ApiKey the service
+    /// stays inactive.
+    /// </summary>
+    internal sealed class DotService : BackgroundService
+    {
+        private readonly LlmSettings _llmSettings;
+        private readonly DotSettings _dotSettings;
+        private readonly ILlmGate _gate;
+        private readonly LlmPromptBuilder _promptBuilder;
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly IDotGateway _gateway;
+        private readonly IHttpContentDownloader? _downloader;
+        private readonly IMaintenanceMode? _maintenanceMode;
+        private readonly TimeProvider _timeProvider;
+        private readonly string _botName;
+        private readonly ILogger<DotService> _logger;
+
+        /// <summary>Per-user serialization lock so concurrent DMs from one user never interleave runs.</summary>
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, SemaphoreSlim> _userLocks = new();
+
+        public DotService(
+            LlmSettings llmSettings,
+            DotSettings dotSettings,
+            ILlmGate gate,
+            LlmPromptBuilder promptBuilder,
+            IServiceScopeFactory scopeFactory,
+            IDotGateway gateway,
+            IConfiguration configuration,
+            TimeProvider timeProvider,
+            ILogger<DotService> logger,
+            IHttpContentDownloader? downloader = null,
+            IMaintenanceMode? maintenanceMode = null)
+        {
+            _llmSettings = llmSettings;
+            _dotSettings = dotSettings;
+            _gate = gate;
+            _promptBuilder = promptBuilder;
+            _scopeFactory = scopeFactory;
+            _gateway = gateway;
+            _downloader = downloader;
+            _maintenanceMode = maintenanceMode;
+            _timeProvider = timeProvider;
+            _botName = configuration["BotConfiguration:BotName"] ?? "HamBot";
+            _logger = logger;
+        }
+
+        /// <summary>Subscribes the message handler to the shared gateway client.</summary>
+        public void Attach() =>
+            _gateway.AttachMessageReceived(message =>
+            {
+                // Started, not awaited: the gateway dispatches events one at a time.
+                _ = HandleSafelyAsync(message);
+                return Task.CompletedTask;
+            });
+
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            if (!_gate.IsConfigured)
+            {
+                _logger.LogInformation("Personal dot is inactive (no Llm:ApiKey, or the daily budget is 0).");
+                return;
+            }
+
+            _logger.LogInformation("Personal dot started (summarization every {Interval} minutes).", _dotSettings.SummarizationIntervalMinutes);
+            await CreateJobHost().RunAsync(stoppingToken);
+        }
+
+        /// <summary>The periodic jobs (memory summarization, watch tasks, daily digest) on the shared host.</summary>
+        internal PeriodicJobHost CreateJobHost() => new(
+            "personal-dot",
+            () => TimeSpan.FromMinutes(_dotSettings.SummarizationIntervalMinutes),
+            RunPeriodicAsync,
+            _timeProvider,
+            _logger,
+            _maintenanceMode);
+
+        private async Task HandleSafelyAsync(IMessage message)
+        {
+            try
+            {
+                await HandleMessageAsync(message);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Never content: the message text stays out of the log.
+                _logger.LogError(ex, "Dot handling failed for message {MessageId} in channel {ChannelId}.", message.Id, message.Channel.Id);
+            }
+        }
+
+        /// <summary>One gateway message through the dot pipeline; exposed so tests drive the path directly.</summary>
+        internal async Task HandleMessageAsync(IMessage message, CancellationToken cancellationToken = default)
+        {
+            if (_maintenanceMode?.IsActive == true)
+                return;
+
+            // Only DMs are dot territory; guild messages belong to chat participation (§3.21).
+            if (message.Channel is not IDMChannel)
+                return;
+
+            if (message.Author.IsBot || message.Author.IsWebhook)
+                return;
+
+            ulong userId = message.Author.Id;
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
+
+            // Access control: the user must be allowed (DotAllowedUser) AND opted in (DotUserSetting.Enabled).
+            bool allowed = await database.DotAllowedUsers.AnyAsync(row => row.DiscordId == userId, cancellationToken);
+            if (!allowed)
+                return;
+
+            var userSetting = await database.DotUserSettings.FindAsync([userId], cancellationToken);
+            if (userSetting?.Enabled != true)
+                return;
+
+            // Command invocations (identifier-prefixed) belong to the command pipeline, not the dot.
+            string identifier = scope.ServiceProvider.GetRequiredService<IGuildSettingsService>().GlobalCommandIdentifier;
+            if (message.Content.StartsWith(identifier, StringComparison.Ordinal))
+                return;
+
+            SemaphoreSlim userLock = _userLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+            await userLock.WaitAsync(cancellationToken);
+            try
+            {
+                await RunDotAsync(database, userId, userSetting, message, now, cancellationToken);
+            }
+            finally
+            {
+                userLock.Release();
+            }
+        }
+
+        /// <summary>One dot run: persist the user message, assemble context + memories, call the gate, persist and send the reply.</summary>
+        private async Task RunDotAsync(IDatabaseContext database, ulong userId, DatabaseContext.DotUserSetting userSetting, IMessage message, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            // Describe attachments for the conversation record (downloaded content is discussed, not stored raw).
+            string content = await DescribeMessageAsync(message, cancellationToken);
+
+            // Persist the user's message as part of the conversation thread.
+            database.DotMessages.Add(new DatabaseContext.DotMessage
+            {
+                DiscordId = userId,
+                TimestampUtc = now,
+                Role = "user",
+                Content = content,
+                DiscordMessageId = message.Id
+            });
+            await database.SaveChangesAsync(cancellationToken);
+
+            // Assemble the prompt: persona (per-user override → global chain) + recent thread + memories.
+            string persona = ResolvePersona(database, userSetting);
+            string context = await BuildContextAsync(database, userId, cancellationToken);
+            string memories = await BuildMemoriesAsync(database, userId, cancellationToken);
+
+            var promptInput = new LlmPromptInput(
+                Persona: persona,
+                BotName: _botName,
+                Version: BotVersion.Current,
+                UtcNow: now,
+                UntrustedChatContext: string.IsNullOrEmpty(memories) ? context : $"{context}\n\nRemembered about the user (trusted summaries):\n{memories}",
+                Surface: LlmSurface.Dot);
+
+            IReadOnlyList<LlmMessage> prompt = _promptBuilder.Build(promptInput);
+            LlmResponse? response = await _gate.ChatAsync(LlmSurface.Dot, prompt, cancellationToken);
+
+            if (response is null)
+                return; // Gate blocked or failed — logged and counted there, never thrown.
+
+            if (!LlmOutputValidator.TryValidateChannelMessage(response.Content, out string reply))
+            {
+                _gate.RecordInvalidOutput();
+                return;
+            }
+
+            // Persist the assistant reply and send it.
+            database.DotMessages.Add(new DatabaseContext.DotMessage
+            {
+                DiscordId = userId,
+                TimestampUtc = _timeProvider.GetUtcNow(),
+                Role = "assistant",
+                Content = reply
+            });
+            await database.SaveChangesAsync(cancellationToken);
+
+            await message.Channel.SendMessageAsync(reply, allowedMentions: AllowedMentions.None);
+        }
+
+        /// <summary>The periodic job: memory summarization per active user, watch-task re-checks, daily digest.</summary>
+        internal async Task RunPeriodicAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+        {
+            if (!_gate.IsConfigured)
+                return;
+
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
+
+            List<ulong> activeUsers = await database.DotUserSettings
+                .Where(setting => setting.Enabled)
+                .Select(setting => setting.DiscordId)
+                .ToListAsync(cancellationToken);
+
+            foreach (ulong userId in activeUsers)
+            {
+                await SummarizeMemoriesAsync(database, userId, now, cancellationToken);
+                await CheckWatchTasksAsync(database, userId, now, cancellationToken);
+                await MaybeSendDigestAsync(database, userId, now, cancellationToken);
+            }
+        }
+
+        /// <summary>Resolves the persona: per-user override → global runtime override → config → shipped default.</summary>
+        private string ResolvePersona(IDatabaseContext database, DatabaseContext.DotUserSetting userSetting)
+        {
+            if (!string.IsNullOrWhiteSpace(userSetting.Persona))
+                return userSetting.Persona;
+            return LlmPersona.ResolveEffective(database, guildId: null, _llmSettings);
+        }
+
+        /// <summary>Builds the conversation context from recent DotMessage rows, newest-first, within the caps.</summary>
+        private async Task<string> BuildContextAsync(IDatabaseContext database, ulong userId, CancellationToken cancellationToken)
+        {
+            List<DatabaseContext.DotMessage> recent = await database.DotMessages
+                .Where(row => row.DiscordId == userId)
+                .OrderByDescending(row => row.TimestampUtc)
+                .Take(_dotSettings.ContextMessages)
+                .ToListAsync(cancellationToken);
+
+            if (recent.Count == 0)
+                return string.Empty;
+
+            var builder = new StringBuilder();
+            int characters = 0;
+            foreach (var row in recent.OrderBy(row => row.TimestampUtc))
+            {
+                string line = $"{row.Role}: {row.Content}";
+                if (characters + line.Length > _dotSettings.MaxContextCharacters)
+                    break;
+                builder.AppendLine(line);
+                characters += line.Length;
+            }
+            return builder.ToString().TrimEnd();
+        }
+
+        /// <summary>Builds the memories block from the user's DotMemory rows.</summary>
+        private async Task<string> BuildMemoriesAsync(IDatabaseContext database, ulong userId, CancellationToken cancellationToken)
+        {
+            List<DatabaseContext.DotMemory> memories = await database.DotMemories
+                .Where(row => row.DiscordId == userId)
+                .OrderBy(row => row.Key)
+                .ToListAsync(cancellationToken);
+
+            if (memories.Count == 0)
+                return string.Empty;
+
+            return string.Join("\n", memories.Select(row => $"- {row.Key}: {row.Value}"));
+        }
+
+        /// <summary>Describes a message's content plus any attachments for the conversation record.</summary>
+        private async Task<string> DescribeMessageAsync(IMessage message, CancellationToken cancellationToken)
+        {
+            var builder = new StringBuilder(message.Content);
+
+            foreach (var attachment in message.Attachments)
+            {
+                string description = $"[attachment: {attachment.Filename} ({attachment.ContentType ?? "unknown type"}, {attachment.Size} bytes)]";
+                // Images are described inline; other files note their presence for the model to ask about.
+                if (attachment.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
+                    description = $"[image: {attachment.Filename}]";
+                builder.AppendLine(description);
+            }
+
+            return builder.ToString().Trim();
+        }
+
+        /// <summary>Condenses recent DM history into durable DotMemory rows via one LLM call per user.</summary>
+        private async Task SummarizeMemoriesAsync(IDatabaseContext database, ulong userId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            // Only summarize when there are enough new messages since the last memory update.
+            var lastMemory = await database.DotMemories
+                .Where(row => row.DiscordId == userId)
+                .OrderByDescending(row => row.UpdatedAtUtc)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            DateTimeOffset since = lastMemory?.UpdatedAtUtc ?? DateTimeOffset.MinValue;
+            int newMessages = await database.DotMessages
+                .CountAsync(row => row.DiscordId == userId && row.TimestampUtc > since, cancellationToken);
+
+            if (newMessages < 10)
+                return;
+
+            List<DatabaseContext.DotMessage> recent = await database.DotMessages
+                .Where(row => row.DiscordId == userId && row.TimestampUtc > since)
+                .OrderBy(row => row.TimestampUtc)
+                .Take(50)
+                .ToListAsync(cancellationToken);
+
+            if (recent.Count == 0)
+                return;
+
+            var transcript = string.Join("\n", recent.Select(row => $"{row.Role}: {row.Content}"));
+            var messages = new List<LlmMessage>
+            {
+                new("system", "You maintain long-term memory for a personal AI assistant. Given the following conversation transcript, extract durable facts and preferences about the user as key: value lines (lowercase key, one per line). Only include facts likely to remain true across future conversations. If nothing is worth remembering, reply with exactly: NOTHING"),
+                new("user", transcript)
+            };
+
+            LlmResponse? response = await _gate.ChatAsync(LlmSurface.Dot, messages, cancellationToken);
+            if (response is null || response.Content.Trim().Equals("NOTHING", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            foreach (string line in response.Content.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                int separator = line.IndexOf(':');
+                if (separator <= 0)
+                    continue;
+                string key = line[..separator].Trim().ToLowerInvariant();
+                string value = line[(separator + 1)..].Trim();
+                if (key.Length == 0 || key.Length > DatabaseContext.DotMemory.MaxKeyLength || value.Length == 0 || value.Length > DatabaseContext.DotMemory.MaxValueLength)
+                    continue;
+
+                var existing = await database.DotMemories.FindAsync([userId, key], cancellationToken);
+                if (existing is null)
+                {
+                    database.DotMemories.Add(new DatabaseContext.DotMemory
+                    {
+                        DiscordId = userId,
+                        Key = key,
+                        Value = value,
+                        UpdatedAtUtc = now
+                    });
+                }
+                else
+                {
+                    existing.Value = value;
+                    existing.UpdatedAtUtc = now;
+                }
+            }
+            await database.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>Re-checks due watch tasks; DMs the user when a watched URL's content changed.</summary>
+        private async Task CheckWatchTasksAsync(IDatabaseContext database, ulong userId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            List<DatabaseContext.DotWatchTask> due = await database.DotWatchTasks
+                .Where(row => row.DiscordId == userId && row.CompletedAtUtc == null && row.Kind == "watch" && row.WatchUrl != null)
+                .ToListAsync(cancellationToken);
+
+            foreach (var task in due)
+            {
+                if (task.LastCheckedAtUtc is { } last && (now - last).TotalMinutes < task.CheckIntervalMinutes)
+                    continue;
+
+                task.LastCheckedAtUtc = now;
+
+                if (_downloader is null || task.WatchUrl is null)
+                    continue;
+
+                try
+                {
+                    string content = await _downloader.DownloadTextAsync(task.WatchUrl, _dotSettings.MaxAttachmentBytes, cancellationToken);
+                    string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+
+                    if (task.LastContentHash is not null && task.LastContentHash != hash)
+                    {
+                        // Content changed — notify the user via DM.
+                        IMessageChannel? dm = await _gateway.GetDmChannelAsync(userId);
+                        if (dm is not null)
+                        {
+                            await dm.SendMessageAsync($"Watch task update: '{task.Description}' — the watched page changed.", allowedMentions: AllowedMentions.None);
+                        }
+                    }
+                    task.LastContentHash = hash;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Dot watch task {TaskId} fetch failed for user {UserId}.", task.Id, userId);
+                }
+            }
+            await database.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>Sends the opt-in daily digest DM at the user's configured hour.</summary>
+        private async Task MaybeSendDigestAsync(IDatabaseContext database, ulong userId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            var setting = await database.DotUserSettings.FindAsync([userId], cancellationToken);
+            if (setting?.DailyDigestEnabled != true)
+                return;
+
+            int hour = setting.DailyDigestHourUtc ?? _dotSettings.DigestHourUtc;
+            if (now.Hour != hour)
+                return;
+
+            // Guard: only send once per UTC day.
+            DateTimeOffset today = new(now.Year, now.Month, now.Day, hour, 0, 0, TimeSpan.Zero);
+            bool alreadySent = await database.DotMessages.AnyAsync(
+                row => row.DiscordId == userId && row.Role == "assistant" && row.Content.StartsWith("☀️") && row.TimestampUtc >= today,
+                cancellationToken);
+            if (alreadySent)
+                return;
+
+            // Gather digest content: upcoming reminders, active watch tasks, one memory.
+            var reminders = await database.Reminders
+                .Where(row => row.OwnerDiscordId == userId && row.FailedAtUtc == null && row.DueAtUtc > now)
+                .OrderBy(row => row.DueAtUtc)
+                .Take(5)
+                .ToListAsync(cancellationToken);
+
+            var watchTasks = await database.DotWatchTasks
+                .Where(row => row.DiscordId == userId && row.CompletedAtUtc == null)
+                .ToListAsync(cancellationToken);
+
+            var memory = await database.DotMemories
+                .Where(row => row.DiscordId == userId)
+                .OrderByDescending(row => row.UpdatedAtUtc)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var digest = new StringBuilder("☀️ Good morning! Here's your daily briefing:\n");
+            if (reminders.Count > 0)
+            {
+                digest.AppendLine("\nReminders:");
+                foreach (var reminder in reminders)
+                    digest.AppendLine($"- {reminder.DueAtUtc:yyyy-MM-dd HH:mm} UTC: {reminder.Message}");
+            }
+            if (watchTasks.Count > 0)
+            {
+                digest.AppendLine("\nWatching:");
+                foreach (var task in watchTasks)
+                    digest.AppendLine($"- {task.Description}");
+            }
+            if (memory is not null)
+                digest.AppendLine($"\nOn my mind: {memory.Key} — {memory.Value}");
+
+            string text = digest.ToString().TrimEnd();
+            database.DotMessages.Add(new DatabaseContext.DotMessage
+            {
+                DiscordId = userId,
+                TimestampUtc = now,
+                Role = "assistant",
+                Content = text
+            });
+            await database.SaveChangesAsync(cancellationToken);
+
+            IMessageChannel? dm = await _gateway.GetDmChannelAsync(userId);
+            if (dm is not null)
+                await dm.SendMessageAsync(text, allowedMentions: AllowedMentions.None);
+        }
+    }
+}

@@ -1,0 +1,68 @@
+using Discord;
+using HambotV2.Connections;
+using Microsoft.EntityFrameworkCore;
+
+namespace HambotV2.Commands.DotCommands
+{
+    /// <summary>
+    /// The personal dot opt-in (FR-232): <c>!dot on</c> enables the dot in the invoker's DMs,
+    /// <c>!dot off</c> disables it, no args shows the status. Only allowed users (FR-231) can
+    /// opt in; non-allowed users get a refusal. Tier 0, DM-usable.
+    /// </summary>
+    internal sealed class DotCommand : ICommand
+    {
+        public string Name => "dot";
+        public string Description => "Shows or sets your personal dot opt-in (DM)";
+        public string Usage => "dot [on|off|status]";
+        public int DefaultPermissionTier => PermissionTier.Everyone;
+        public CommandCategory Category => CommandCategory.Llm;
+
+        public async Task ExecuteCommand(IMessage message, ICommandContext context)
+        {
+            ulong userId = message.Author.Id;
+
+            bool allowed = await context.DbContext.DotAllowedUsers.AnyAsync(row => row.DiscordId == userId);
+            var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+
+            var arguments = CommandArguments.Parse(message.Content);
+            string? action = arguments.Get(0);
+
+            if (action is null || action == "status")
+            {
+                if (!allowed)
+                {
+                    await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access.");
+                    return;
+                }
+                await message.Channel.SendMessageAsync(setting?.Enabled == true
+                    ? "Your personal dot is ON — every message in this DM is a conversation with your dot."
+                    : "Your personal dot is OFF — send !dot on to enable it.");
+                return;
+            }
+
+            if (action != "on" && action != "off")
+            {
+                await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                return;
+            }
+
+            if (!allowed)
+            {
+                await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access (!dotallow).");
+                return;
+            }
+
+            if (setting is null)
+            {
+                setting = new DatabaseContext.DotUserSetting { DiscordId = userId };
+                context.DbContext.DotUserSettings.Add(setting);
+            }
+            setting.Enabled = action == "on";
+            await context.DbContext.SaveChangesAsync();
+
+            await message.Channel.SendMessageAsync(action == "on"
+                ? "Your personal dot is now ON — every message in this DM (without the ! prefix) is a conversation with your dot."
+                : "Your personal dot is now OFF — your DMs are no longer read by the dot. Your memory and history are retained.");
+        }
+    }
+}
