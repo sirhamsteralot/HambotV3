@@ -4,11 +4,11 @@ using Discord.WebSocket;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The narrow gateway seam for the personal dot (§3.26): the message subscription, DM channel
+    /// The narrow gateway seam for the personal assist (§3.26): the message subscription, DM channel
     /// resolution for proactive sends, and attachment access. Behind an interface so the service
     /// is unit-testable without a live connection.
     /// </summary>
-    internal interface IDotGateway
+    internal interface IAssistGateway
     {
         /// <summary>The bot's own user id; null before the gateway identifies itself.</summary>
         ulong? BotUserId { get; }
@@ -23,11 +23,11 @@ namespace HambotV2.Llm
         Task<IMessageChannel?> GetDmChannelAsync(ulong userId);
     }
 
-    internal sealed class DiscordDotGateway : IDotGateway
+    internal sealed class DiscordAssistGateway : IAssistGateway
     {
         private readonly DiscordSocketClient _client;
 
-        public DiscordDotGateway(DiscordSocketClient client)
+        public DiscordAssistGateway(DiscordSocketClient client)
         {
             _client = client;
         }

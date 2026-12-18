@@ -7,20 +7,20 @@ namespace HambotV2.Llm
     /// <summary>
     /// One tool invocation result from an external MCP connector.
     /// </summary>
-    internal sealed record DotConnectorToolResult(bool Success, string Content);
+    internal sealed record AssistConnectorToolResult(bool Success, string Content);
 
     /// <summary>
-    /// The seam for invoking tools on external MCP connectors registered via <c>!dotconnector</c>
+    /// The seam for invoking tools on external MCP connectors registered via <c>!assistconnector</c>
     /// (FR-252). Implementations connect to the connector's MCP server, discover its tools, and
-    /// call them on the user's behalf. Behind an interface so the dot is unit-testable.
+    /// call them on the user's behalf. Behind an interface so the assist is unit-testable.
     /// </summary>
-    internal interface IDotConnectorClient
+    internal interface IAssistConnectorClient
     {
         /// <summary>Lists the tools available on the named connector; empty when unreachable.</summary>
-        Task<IReadOnlyList<string>> ListToolsAsync(DatabaseContext.DotConnector connector, string? token, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<string>> ListToolsAsync(DatabaseContext.AssistConnector connector, string? token, CancellationToken cancellationToken = default);
 
         /// <summary>Calls a tool on the named connector; returns failure when unreachable or the tool errors.</summary>
-        Task<DotConnectorToolResult> CallToolAsync(DatabaseContext.DotConnector connector, string? token, string toolName, string argumentsJson, CancellationToken cancellationToken = default);
+        Task<AssistConnectorToolResult> CallToolAsync(DatabaseContext.AssistConnector connector, string? token, string toolName, string argumentsJson, CancellationToken cancellationToken = default);
     }
 
     /// <summary>
@@ -28,17 +28,17 @@ namespace HambotV2.Llm
     /// the streamable HTTP transport (POST with JSON body). Implements the minimal MCP message
     /// set: initialize, tools/list, tools/call. Tokens are sent as bearer credentials.
     /// </summary>
-    internal sealed class HttpDotConnectorClient : IDotConnectorClient
+    internal sealed class HttpAssistConnectorClient : IAssistConnectorClient
     {
         private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30) };
-        private readonly ILogger<HttpDotConnectorClient> _logger;
+        private readonly ILogger<HttpAssistConnectorClient> _logger;
 
-        public HttpDotConnectorClient(ILogger<HttpDotConnectorClient> logger)
+        public HttpAssistConnectorClient(ILogger<HttpAssistConnectorClient> logger)
         {
             _logger = logger;
         }
 
-        public async Task<IReadOnlyList<string>> ListToolsAsync(DatabaseContext.DotConnector connector, string? token, CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<string>> ListToolsAsync(DatabaseContext.AssistConnector connector, string? token, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -58,7 +58,7 @@ namespace HambotV2.Llm
             }
         }
 
-        public async Task<DotConnectorToolResult> CallToolAsync(DatabaseContext.DotConnector connector, string? token, string toolName, string argumentsJson, CancellationToken cancellationToken = default)
+        public async Task<AssistConnectorToolResult> CallToolAsync(DatabaseContext.AssistConnector connector, string? token, string toolName, string argumentsJson, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -73,39 +73,39 @@ namespace HambotV2.Llm
 
                 JsonElement? response = await SendRpcAsync(connector, token, "tools/call", parameters, cancellationToken);
                 if (response is null)
-                    return new DotConnectorToolResult(false, "Connector unreachable.");
+                    return new AssistConnectorToolResult(false, "Connector unreachable.");
 
                 if (response.Value.TryGetProperty("error", out var error))
-                    return new DotConnectorToolResult(false, $"Tool error: {error.GetProperty("message").GetString()}");
+                    return new AssistConnectorToolResult(false, $"Tool error: {error.GetProperty("message").GetString()}");
 
                 if (response.Value.TryGetProperty("result", out var result) && result.TryGetProperty("content", out var content))
                 {
                     var texts = content.EnumerateArray()
                         .Where(c => c.TryGetProperty("type", out var t) && t.GetString() == "text")
                         .Select(c => c.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "");
-                    return new DotConnectorToolResult(true, string.Join("\n", texts));
+                    return new AssistConnectorToolResult(true, string.Join("\n", texts));
                 }
 
-                return new DotConnectorToolResult(true, "Tool called successfully.");
+                return new AssistConnectorToolResult(true, "Tool called successfully.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "MCP connector '{Name}' tools/call '{Tool}' failed.", connector.Name, toolName);
-                return new DotConnectorToolResult(false, $"Connector error: {ex.Message}");
+                return new AssistConnectorToolResult(false, $"Connector error: {ex.Message}");
             }
         }
 
-        private async Task InitializeAsync(DatabaseContext.DotConnector connector, string? token, CancellationToken cancellationToken)
+        private async Task InitializeAsync(DatabaseContext.AssistConnector connector, string? token, CancellationToken cancellationToken)
         {
             await SendRpcAsync(connector, token, "initialize", new Dictionary<string, object?>
             {
                 ["protocolVersion"] = "2025-03-26",
                 ["capabilities"] = new Dictionary<string, object?>(),
-                ["clientInfo"] = new Dictionary<string, object?> { ["name"] = "hambot-dot", ["version"] = BotVersion.Current }
+                ["clientInfo"] = new Dictionary<string, object?> { ["name"] = "hambot-assist", ["version"] = BotVersion.Current }
             }, cancellationToken);
         }
 
-        private async Task<JsonElement?> SendRpcAsync(DatabaseContext.DotConnector connector, string? token, string method, object? parameters, CancellationToken cancellationToken)
+        private async Task<JsonElement?> SendRpcAsync(DatabaseContext.AssistConnector connector, string? token, string method, object? parameters, CancellationToken cancellationToken)
         {
             var request = new Dictionary<string, object?>
             {

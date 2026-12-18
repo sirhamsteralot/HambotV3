@@ -2,17 +2,17 @@ using Discord;
 using HambotV2.Connections;
 using Microsoft.EntityFrameworkCore;
 
-namespace HambotV2.Commands.DotCommands
+namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
-    /// Watch-task management (FR-237): <c>!dotwatch add &lt;description&gt; [url]</c> creates a
-    /// proactive task, <c>!dotwatch list</c> shows active tasks, <c>!dotwatch remove &lt;id&gt;</c>
+    /// Watch-task management (FR-237): <c>!assistwatch add &lt;description&gt; [url]</c> creates a
+    /// proactive task, <c>!assistwatch list</c> shows active tasks, <c>!assistwatch remove &lt;id&gt;</c>
     /// cancels one. Tier 0, DM-usable.
     /// </summary>
-    internal sealed class DotWatchCommand : ICommand
+    internal sealed class AssistWatchCommand : ICommand
     {
-        public string Name => "dotwatch";
-        public string Description => "Manages your dot's watch tasks (proactive monitoring)";
+        public string Name => "assistwatch";
+        public string Description => "Manages your assist's watch tasks (proactive monitoring)";
         public string Usage => "dotwatch [list|add <description> [url]|remove <id>]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
@@ -28,7 +28,7 @@ namespace HambotV2.Commands.DotCommands
                 case null:
                 case "list":
                     {
-                        var tasks = await context.DbContext.DotWatchTasks
+                        var tasks = await context.DbContext.AssistWatchTasks
                             .Where(row => row.DiscordId == userId && row.CompletedAtUtc == null)
                             .OrderBy(row => row.CreatedAtUtc)
                             .ToListAsync();
@@ -61,7 +61,7 @@ namespace HambotV2.Commands.DotCommands
                             description = string.Join(' ', parts[..^1]);
                         }
 
-                        var task = new DatabaseContext.DotWatchTask
+                        var task = new DatabaseContext.AssistWatchTask
                         {
                             DiscordId = userId,
                             Description = description,
@@ -69,7 +69,7 @@ namespace HambotV2.Commands.DotCommands
                             WatchUrl = watchUrl,
                             CreatedAtUtc = DateTimeOffset.UtcNow
                         };
-                        context.DbContext.DotWatchTasks.Add(task);
+                        context.DbContext.AssistWatchTasks.Add(task);
                         await context.DbContext.SaveChangesAsync();
                         await message.Channel.SendMessageAsync($"Watch task #{task.Id} added: {description}{(watchUrl is null ? "" : $" ({watchUrl})")}");
                         return;
@@ -81,7 +81,7 @@ namespace HambotV2.Commands.DotCommands
                             await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
                             return;
                         }
-                        var task = await context.DbContext.DotWatchTasks
+                        var task = await context.DbContext.AssistWatchTasks
                             .FirstOrDefaultAsync(row => row.Id == id && row.DiscordId == userId);
                         if (task is null)
                         {

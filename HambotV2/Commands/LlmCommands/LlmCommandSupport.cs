@@ -20,8 +20,8 @@ namespace HambotV2.Commands.LlmCommands
                 case "chat" when includeChat:
                     surface = LlmSurface.Chat;
                     return true;
-                case "dot" when includeDot:
-                    surface = LlmSurface.Dot;
+                case "assist" when includeDot:
+                    surface = LlmSurface.Assist;
                     return true;
                 default:
                     surface = default;
@@ -33,7 +33,7 @@ namespace HambotV2.Commands.LlmCommands
         {
             LlmSurface.Presence => "Presence",
             LlmSurface.Chat => "Chat",
-            LlmSurface.Dot => "Dot",
+            LlmSurface.Assist => "Assist",
             _ => "Bio"
         };
 

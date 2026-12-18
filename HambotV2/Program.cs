@@ -65,7 +65,7 @@ namespace HambotV2
                 // Only request the intents the bot actually uses; AllUnprivileged would make
                 // Discord.Net warn about unused intents at every connect (see DiscordClient).
                 // GuildMessageReactions feeds the reaction-highscore intake (unprivileged: no portal
-                // toggle; DM reactions feed the dot's feedback loop, §3.26).
+                // toggle; DM reactions feed the assist's feedback loop, §3.26).
                 GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent | GatewayIntents.GuildMessageReactions | GatewayIntents.DirectMessageReactions
             }));
 
@@ -202,31 +202,31 @@ namespace HambotV2
             builder.Services.AddSingleton<ChatParticipationService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<ChatParticipationService>());
 
-            // Personal dot (Phase D, §3.26): the hosted service handles DM conversations for
+            // Personal assist (Phase D, §3.26): the hosted service handles DM conversations for
             // allowed, opted-in users — deterministic replies (no probability rolls), persisted
-            // DM thread (DotMessage), LLM-derived memories (DotMemory), attachment descriptions,
+            // DM thread (AssistMessage), LLM-derived memories (AssistMemory), attachment descriptions,
             // and periodic jobs (memory summarization, watch tasks, daily digest) on the shared
             // PeriodicJobHost. Inactive without an Llm:ApiKey.
-            var dotSettings = DotSettings.FromConfiguration(builder.Configuration);
+            var dotSettings = AssistSettings.FromConfiguration(builder.Configuration);
             builder.Services.AddSingleton(dotSettings);
-            builder.Services.AddSingleton<IDotGateway>(serviceProvider =>
-                new DiscordDotGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
-            builder.Services.AddSingleton<IDotConnectorClient, HttpDotConnectorClient>();
-            builder.Services.AddSingleton<DotService>(serviceProvider => new DotService(
+            builder.Services.AddSingleton<IAssistGateway>(serviceProvider =>
+                new DiscordAssistGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
+            builder.Services.AddSingleton<IAssistConnectorClient, HttpAssistConnectorClient>();
+            builder.Services.AddSingleton<AssistService>(serviceProvider => new AssistService(
                 serviceProvider.GetRequiredService<LlmSettings>(),
-                serviceProvider.GetRequiredService<DotSettings>(),
+                serviceProvider.GetRequiredService<AssistSettings>(),
                 serviceProvider.GetRequiredService<ILlmGate>(),
                 serviceProvider.GetRequiredService<LlmPromptBuilder>(),
                 serviceProvider.GetRequiredService<IServiceScopeFactory>(),
-                serviceProvider.GetRequiredService<IDotGateway>(),
+                serviceProvider.GetRequiredService<IAssistGateway>(),
                 serviceProvider.GetRequiredService<IConfiguration>(),
                 serviceProvider.GetRequiredService<TimeProvider>(),
-                serviceProvider.GetRequiredService<ILogger<DotService>>(),
+                serviceProvider.GetRequiredService<ILogger<AssistService>>(),
                 serviceProvider.GetService<IVirtualCommandRunner>(),
-                serviceProvider.GetService<IDotConnectorClient>(),
+                serviceProvider.GetService<IAssistConnectorClient>(),
                 serviceProvider.GetService<IHttpContentDownloader>(),
                 serviceProvider.GetService<IMaintenanceMode>()));
-            builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DotService>());
+            builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<AssistService>());
 
             // MCP endpoint: the operator-agent tool surface, opt-in via Mcp:Enabled +
             // Mcp:ApiKey. The narrow Discord seam keeps the tools unit-testable without a

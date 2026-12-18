@@ -19,11 +19,11 @@ namespace HambotV2.Connections
         private readonly EmbedLinkRepostService _embedLinkRepostService;
         private readonly ReactionHighscoreService _reactionHighscoreService;
         private readonly ChatParticipationService _chatParticipationService;
-        private readonly DotService _dotService;
+        private readonly AssistService _dotService;
         private readonly string _logFormat;
         private readonly DiscordSocketClient _client;
 
-        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, ReactionHighscoreService reactionHighscoreService, ChatParticipationService chatParticipationService, DotService dotService, DiscordSocketClient client)
+        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, ReactionHighscoreService reactionHighscoreService, ChatParticipationService chatParticipationService, AssistService dotService, DiscordSocketClient client)
         {
             _logger = logger;
             _configuration = configuration;
@@ -72,7 +72,7 @@ namespace HambotV2.Connections
             // service's handlers no-op through the gate.
             _chatParticipationService.Attach();
 
-            // Personal dot: unconditional — the per-user allow+opt-in is checked per DM, so a user
+            // Personal assist: unconditional — the per-user allow+opt-in is checked per DM, so a user
             // who never enabled it costs one database read; without an Llm:ApiKey the service no-ops.
             _dotService.Attach();
 

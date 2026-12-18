@@ -40,17 +40,17 @@ namespace HambotV2.Connections
 
         public DbSet<ReactionHighscore> ReactionHighscores { get; set; }
 
-        public DbSet<DotAllowedUser> DotAllowedUsers { get; set; }
+        public DbSet<AssistAllowedUser> AssistAllowedUsers { get; set; }
 
-        public DbSet<DotUserSetting> DotUserSettings { get; set; }
+        public DbSet<AssistUserSetting> AssistUserSettings { get; set; }
 
-        public DbSet<DotMessage> DotMessages { get; set; }
+        public DbSet<AssistMessage> AssistMessages { get; set; }
 
-        public DbSet<DotMemory> DotMemories { get; set; }
+        public DbSet<AssistMemory> AssistMemories { get; set; }
 
-        public DbSet<DotWatchTask> DotWatchTasks { get; set; }
+        public DbSet<AssistWatchTask> AssistWatchTasks { get; set; }
 
-        public DbSet<DotConnector> DotConnectors { get; set; }
+        public DbSet<AssistConnector> AssistConnectors { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -79,18 +79,18 @@ namespace HambotV2.Connections
             modelBuilder.Entity<ExcludedReactionMessage>().HasKey(row => new { row.GuildId, row.MessageId });
             modelBuilder.Entity<ReactionScore>().HasKey(row => new { row.GuildId, row.MessageId, row.EmojiKey, row.ReactorId });
             modelBuilder.Entity<ReactionHighscore>().HasKey(row => new { row.GuildId, row.EmojiKey, row.MessageId });
-            modelBuilder.Entity<DotAllowedUser>().HasKey(row => row.DiscordId);
-            modelBuilder.Entity<DotUserSetting>().HasKey(row => row.DiscordId);
-            modelBuilder.Entity<DotMessage>().HasKey(row => row.Id);
-            modelBuilder.Entity<DotMessage>().HasIndex(row => new { row.DiscordId, row.TimestampUtc });
-            modelBuilder.Entity<DotMemory>().HasKey(row => new { row.DiscordId, row.Key });
-            modelBuilder.Entity<DotMemory>().Property(row => row.Key).HasMaxLength(DotMemory.MaxKeyLength);
-            modelBuilder.Entity<DotMemory>().Property(row => row.Value).HasMaxLength(DotMemory.MaxValueLength);
-            modelBuilder.Entity<DotWatchTask>().HasKey(row => row.Id);
-            modelBuilder.Entity<DotWatchTask>().HasIndex(row => row.DiscordId);
-            modelBuilder.Entity<DotConnector>().HasKey(row => row.Name);
-            modelBuilder.Entity<DotConnector>().Property(row => row.Name).HasMaxLength(DotConnector.MaxNameLength);
-            modelBuilder.Entity<DotConnector>().Property(row => row.Url).HasMaxLength(DotConnector.MaxUrlLength);
+            modelBuilder.Entity<AssistAllowedUser>().HasKey(row => row.DiscordId);
+            modelBuilder.Entity<AssistUserSetting>().HasKey(row => row.DiscordId);
+            modelBuilder.Entity<AssistMessage>().HasKey(row => row.Id);
+            modelBuilder.Entity<AssistMessage>().HasIndex(row => new { row.DiscordId, row.TimestampUtc });
+            modelBuilder.Entity<AssistMemory>().HasKey(row => new { row.DiscordId, row.Key });
+            modelBuilder.Entity<AssistMemory>().Property(row => row.Key).HasMaxLength(AssistMemory.MaxKeyLength);
+            modelBuilder.Entity<AssistMemory>().Property(row => row.Value).HasMaxLength(AssistMemory.MaxValueLength);
+            modelBuilder.Entity<AssistWatchTask>().HasKey(row => row.Id);
+            modelBuilder.Entity<AssistWatchTask>().HasIndex(row => row.DiscordId);
+            modelBuilder.Entity<AssistConnector>().HasKey(row => row.Name);
+            modelBuilder.Entity<AssistConnector>().Property(row => row.Name).HasMaxLength(AssistConnector.MaxNameLength);
+            modelBuilder.Entity<AssistConnector>().Property(row => row.Url).HasMaxLength(AssistConnector.MaxUrlLength);
         }
 
         public class User
@@ -416,11 +416,11 @@ namespace HambotV2.Connections
         }
 
         /// <summary>
-        /// A user designated by the bot owner to have a personal dot (§3.26, FR-231): the dot is
-        /// not self-service — only allowed users can opt in with <c>!dot on</c>. Keyed by Discord
-        /// id, global across guilds (the dot is a 1:1 DM relationship, not guild-scoped).
+        /// A user designated by the bot owner to have a personal assist (§3.26, FR-231): the assist is
+        /// not self-service — only allowed users can opt in with <c>!assist on</c>. Keyed by Discord
+        /// id, global across guilds (the assist is a 1:1 DM relationship, not guild-scoped).
         /// </summary>
-        public class DotAllowedUser
+        public class AssistAllowedUser
         {
             /// <summary>Discord ID of the allowed user.</summary>
             public ulong DiscordId { get; set; }
@@ -432,41 +432,41 @@ namespace HambotV2.Connections
         }
 
         /// <summary>
-        /// Per-user dot settings (§3.26): opt-in state, persona override, read-only mode,
+        /// Per-user assist settings (§3.26): opt-in state, persona override, read-only mode,
         /// daily-digest opt-in, and memory-exclusion topics. Keyed by Discord id, global.
         /// </summary>
-        public class DotUserSetting
+        public class AssistUserSetting
         {
             public ulong DiscordId { get; set; }
 
-            /// <summary>Opt-in: the dot converses in this user's DMs; false = DMs are never read for the dot.</summary>
+            /// <summary>Opt-in: the assist converses in this user's DMs; false = DMs are never read for the assist.</summary>
             public bool Enabled { get; set; }
 
-            /// <summary>Per-user persona override shaping the dot's personality; null = the global persona chain.</summary>
+            /// <summary>Per-user persona override shaping the assist's personality; null = the global persona chain.</summary>
             public string? Persona { get; set; }
 
-            /// <summary>Read-only mode: the dot converses but takes no actions (no commands, no connectors).</summary>
+            /// <summary>Read-only mode: the assist converses but takes no actions (no commands, no connectors).</summary>
             public bool ReadOnly { get; set; }
 
-            /// <summary>Opt-in: the dot sends a morning digest DM with reminders, watch tasks, and an observation.</summary>
+            /// <summary>Opt-in: the assist sends a morning digest DM with reminders, watch tasks, and an observation.</summary>
             public bool DailyDigestEnabled { get; set; }
 
             /// <summary>UTC hour (0-23) at which the daily digest is sent; null = the configured default.</summary>
             public int? DailyDigestHourUtc { get; set; }
 
-            /// <summary>Comma-separated memory keys/topics the dot must never remember ("never remember X").</summary>
+            /// <summary>Comma-separated memory keys/topics the assist must never remember ("never remember X").</summary>
             public string? MemoryExclusions { get; set; }
 
-            /// <summary>Opt-in: the dot may read the user's recent messages in mutual guilds for context (FR-251).</summary>
+            /// <summary>Opt-in: the assist may read the user's recent messages in mutual guilds for context (FR-251).</summary>
             public bool CrossGuildAware { get; set; }
         }
 
         /// <summary>
-        /// One message of a user's dot DM thread (§3.26, FR-234): the conversation history the dot
+        /// One message of a user's assist DM thread (§3.26, FR-234): the conversation history the assist
         /// reads for context. Raw DM content is persisted here as the conversation record — the
-        /// FR-159 exception is that LLM-derived summaries (DotMemory) may also be persisted.
+        /// FR-159 exception is that LLM-derived summaries (AssistMemory) may also be persisted.
         /// </summary>
-        public class DotMessage
+        public class AssistMessage
         {
             public long Id { get; set; }
 
@@ -481,7 +481,7 @@ namespace HambotV2.Connections
             /// <summary>The message content; for attachments, a description of what was shared.</summary>
             public string Content { get; set; } = string.Empty;
 
-            /// <summary>The Discord message id, for reaction-feedback correlation; null for proactive dot messages.</summary>
+            /// <summary>The Discord message id, for reaction-feedback correlation; null for proactive assist messages.</summary>
             public ulong? DiscordMessageId { get; set; }
 
             /// <summary>Feedback signal from reactions: +1 for 👍, -1 for 👎, 0 for none. Feeds the summarization job.</summary>
@@ -489,11 +489,11 @@ namespace HambotV2.Connections
         }
 
         /// <summary>
-        /// One remembered fact or preference of a user's dot (§3.26, FR-235): LLM-derived summaries
+        /// One remembered fact or preference of a user's assist (§3.26, FR-235): LLM-derived summaries
         /// persisted across conversations. The FR-159 exception — raw DM content is never stored as
         /// memory, only model-derived summaries.
         /// </summary>
-        public class DotMemory
+        public class AssistMemory
         {
             public const int MaxKeyLength = 100;
             public const int MaxValueLength = 2000;
@@ -511,10 +511,10 @@ namespace HambotV2.Connections
         }
 
         /// <summary>
-        /// One proactive watch/monitoring task of a user's dot (§3.26, D3): "watch for X",
-        /// "follow up on Y", "check this site for updates". The dot acts on these without being asked.
+        /// One proactive watch/monitoring task of a user's assist (§3.26, D3): "watch for X",
+        /// "follow up on Y", "check this site for updates". The assist acts on these without being asked.
         /// </summary>
-        public class DotWatchTask
+        public class AssistWatchTask
         {
             public long Id { get; set; }
 
@@ -545,10 +545,10 @@ namespace HambotV2.Connections
         }
 
         /// <summary>
-        /// One external MCP server registered by the bot owner (§3.26, D4): tools the dot can call
+        /// One external MCP server registered by the bot owner (§3.26, D4): tools the assist can call
         /// on the user's behalf. Tokens are stored as secrets, never in this row.
         /// </summary>
-        public class DotConnector
+        public class AssistConnector
         {
             public const int MaxNameLength = 64;
             public const int MaxUrlLength = 500;

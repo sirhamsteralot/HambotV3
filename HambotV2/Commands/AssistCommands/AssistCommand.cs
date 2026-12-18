@@ -2,20 +2,20 @@ using Discord;
 using HambotV2.Connections;
 using Microsoft.EntityFrameworkCore;
 
-namespace HambotV2.Commands.DotCommands
+namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
-    /// The personal dot opt-in (FR-232): <c>!dot on</c> enables the dot in the invoker's DMs,
-    /// <c>!dot off</c> disables it, no args shows the status. Only allowed users (FR-231) can
-    /// opt in; non-allowed users get a refusal. <c>!dot this &lt;description&gt;</c> (guild or DM)
-    /// delegates a task to the dot — when used as a reply, the replied-to message content is
+    /// The personal assist opt-in (FR-232): <c>!assist on</c> enables the assist in the invoker's DMs,
+    /// <c>!assist off</c> disables it, no args shows the status. Only allowed users (FR-231) can
+    /// opt in; non-allowed users get a refusal. <c>!assist this &lt;description&gt;</c> (guild or DM)
+    /// delegates a task to the assist — when used as a reply, the replied-to message content is
     /// included. Tier 0, DM-usable.
     /// </summary>
-    internal sealed class DotCommand : ICommand
+    internal sealed class AssistCommand : ICommand
     {
-        public string Name => "dot";
-        public string Description => "Shows or sets your personal dot opt-in, or delegates a task to it";
-        public string Usage => "dot [on|off|status|this <description>|crossguild on|off]";
+        public string Name => "assist";
+        public string Description => "Shows or sets your personal assist opt-in, or delegates a task to it";
+        public string Usage => "assist [on|off|status|this <description>|crossguild on|off]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 
@@ -23,8 +23,8 @@ namespace HambotV2.Commands.DotCommands
         {
             ulong userId = message.Author.Id;
 
-            bool allowed = await context.DbContext.DotAllowedUsers.AnyAsync(row => row.DiscordId == userId);
-            var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+            bool allowed = await context.DbContext.AssistAllowedUsers.AnyAsync(row => row.DiscordId == userId);
+            var setting = await context.DbContext.AssistUserSettings.FindAsync([userId]);
 
             var arguments = CommandArguments.Parse(message.Content);
             string? action = arguments.Get(0);
@@ -33,12 +33,12 @@ namespace HambotV2.Commands.DotCommands
             {
                 if (!allowed)
                 {
-                    await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access.");
+                    await message.Channel.SendMessageAsync("You do not have access to a personal assist. Ask the bot owner for access.");
                     return;
                 }
                 await message.Channel.SendMessageAsync(setting?.Enabled == true
-                    ? "Your personal dot is ON — every message in this DM is a conversation with your dot."
-                    : "Your personal dot is OFF — send !dot on to enable it.");
+                    ? "Your personal assist is ON — every message in this DM is a conversation with your assist."
+                    : "Your personal assist is OFF — send !assist on to enable it.");
                 return;
             }
 
@@ -46,7 +46,7 @@ namespace HambotV2.Commands.DotCommands
             {
                 if (!allowed)
                 {
-                    await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access (!dotallow).");
+                    await message.Channel.SendMessageAsync("You do not have access to a personal assist. Ask the bot owner for access (!assistallow).");
                     return;
                 }
 
@@ -66,17 +66,17 @@ namespace HambotV2.Commands.DotCommands
                     return;
                 }
 
-                var task = new DatabaseContext.DotWatchTask
+                var task = new DatabaseContext.AssistWatchTask
                 {
                     DiscordId = userId,
                     Description = description.Length > 500 ? description[..500] : description,
                     Kind = "followup",
                     CreatedAtUtc = DateTimeOffset.UtcNow
                 };
-                context.DbContext.DotWatchTasks.Add(task);
+                context.DbContext.AssistWatchTasks.Add(task);
                 await context.DbContext.SaveChangesAsync();
 
-                await message.Channel.SendMessageAsync($"Task #{task.Id} delegated to your dot: {task.Description}");
+                await message.Channel.SendMessageAsync($"Task #{task.Id} delegated to your assist: {task.Description}");
                 return;
             }
 
@@ -84,7 +84,7 @@ namespace HambotV2.Commands.DotCommands
             {
                 if (!allowed)
                 {
-                    await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access (!dotallow).");
+                    await message.Channel.SendMessageAsync("You do not have access to a personal assist. Ask the bot owner for access (!assistallow).");
                     return;
                 }
 
@@ -92,8 +92,8 @@ namespace HambotV2.Commands.DotCommands
                 if (subAction is null)
                 {
                     await message.Channel.SendMessageAsync(setting?.CrossGuildAware == true
-                        ? "Cross-guild awareness is ON — your dot can see your recent messages in mutual servers."
-                        : "Cross-guild awareness is OFF — your dot only sees this DM conversation.");
+                        ? "Cross-guild awareness is ON — your assist can see your recent messages in mutual servers."
+                        : "Cross-guild awareness is OFF — your assist only sees this DM conversation.");
                     return;
                 }
 
@@ -105,15 +105,15 @@ namespace HambotV2.Commands.DotCommands
 
                 if (setting is null)
                 {
-                    setting = new DatabaseContext.DotUserSetting { DiscordId = userId };
-                    context.DbContext.DotUserSettings.Add(setting);
+                    setting = new DatabaseContext.AssistUserSetting { DiscordId = userId };
+                    context.DbContext.AssistUserSettings.Add(setting);
                 }
                 setting.CrossGuildAware = subAction == "on";
                 await context.DbContext.SaveChangesAsync();
 
                 await message.Channel.SendMessageAsync(subAction == "on"
-                    ? "Cross-guild awareness ON — your dot can now see your recent messages in mutual servers for context."
-                    : "Cross-guild awareness OFF — your dot only sees this DM conversation.");
+                    ? "Cross-guild awareness ON — your assist can now see your recent messages in mutual servers for context."
+                    : "Cross-guild awareness OFF — your assist only sees this DM conversation.");
                 return;
             }
 
@@ -125,21 +125,21 @@ namespace HambotV2.Commands.DotCommands
 
             if (!allowed)
             {
-                await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access (!dotallow).");
+                await message.Channel.SendMessageAsync("You do not have access to a personal assist. Ask the bot owner for access (!assistallow).");
                 return;
             }
 
             if (setting is null)
             {
-                setting = new DatabaseContext.DotUserSetting { DiscordId = userId };
-                context.DbContext.DotUserSettings.Add(setting);
+                setting = new DatabaseContext.AssistUserSetting { DiscordId = userId };
+                context.DbContext.AssistUserSettings.Add(setting);
             }
             setting.Enabled = action == "on";
             await context.DbContext.SaveChangesAsync();
 
             await message.Channel.SendMessageAsync(action == "on"
-                ? "Your personal dot is now ON — every message in this DM (without the ! prefix) is a conversation with your dot."
-                : "Your personal dot is now OFF — your DMs are no longer read by the dot. Your memory and history are retained.");
+                ? "Your personal assist is now ON — every message in this DM (without the ! prefix) is a conversation with your assist."
+                : "Your personal assist is now OFF — your DMs are no longer read by the assist. Your memory and history are retained.");
         }
     }
 }

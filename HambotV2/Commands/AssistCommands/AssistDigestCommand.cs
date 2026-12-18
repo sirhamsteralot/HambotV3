@@ -1,17 +1,17 @@
 using Discord;
 using HambotV2.Connections;
 
-namespace HambotV2.Commands.DotCommands
+namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
-    /// Daily digest opt-in (FR-238): <c>!dotdigest on [hour]</c> enables the morning briefing DM
-    /// (upcoming reminders, active watch tasks, one memory observation), <c>!dotdigest off</c>
+    /// Daily digest opt-in (FR-238): <c>!assistdigest on [hour]</c> enables the morning briefing DM
+    /// (upcoming reminders, active watch tasks, one memory observation), <c>!assistdigest off</c>
     /// disables it, no args shows the status. Tier 0, DM-usable.
     /// </summary>
-    internal sealed class DotDigestCommand : ICommand
+    internal sealed class AssistDigestCommand : ICommand
     {
-        public string Name => "dotdigest";
-        public string Description => "Shows or sets your dot's daily digest opt-in";
+        public string Name => "assistdigest";
+        public string Description => "Shows or sets your assist's daily digest opt-in";
         public string Usage => "dotdigest [on [hour]|off]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
@@ -20,7 +20,7 @@ namespace HambotV2.Commands.DotCommands
         {
             ulong userId = message.Author.Id;
             var arguments = CommandArguments.Parse(message.Content);
-            var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+            var setting = await context.DbContext.AssistUserSettings.FindAsync([userId]);
 
             if (arguments.Count == 0)
             {
@@ -66,8 +66,8 @@ namespace HambotV2.Commands.DotCommands
 
             if (setting is null)
             {
-                setting = new DatabaseContext.DotUserSetting { DiscordId = userId };
-                context.DbContext.DotUserSettings.Add(setting);
+                setting = new DatabaseContext.AssistUserSetting { DiscordId = userId };
+                context.DbContext.AssistUserSettings.Add(setting);
             }
             setting.DailyDigestEnabled = true;
             setting.DailyDigestHourUtc = hour;

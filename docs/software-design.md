@@ -55,7 +55,7 @@ Hosted services (all in the same process):
   · QuoteOfTheDayPublicationService (§3.17) · WatchdogService (§3.13) · McpServerService (§3.11, opt-in)
   · PresenceUpdateService (§3.12, LLM loop; inactive without `Llm:ApiKey`) · ContextPipelineHost (§3.20, **(planned)**)
   · ChatParticipationService (§3.21; LLM chat replies; inactive without `Llm:ApiKey`)
-  · DotService (§3.26; personal dot DM assistant; inactive without `Llm:ApiKey`)
+  · AssistService (§3.26; personal assist DM assistant; inactive without `Llm:ApiKey`)
   · FuelUsageIngestionService (§3.24, **(planned)**; Torque upload receive path; inactive without
     `FuelUsageMonitor:Enabled` + a token)
 ```
@@ -66,9 +66,9 @@ Registers `appsecrets.json` then environment variables (env wins), replaces logg
 
 | Lifetime | Registrations |
 |---|---|
-| Singleton | Shared `DiscordSocketClient` (intents below; container-disposed; also used by the reminder DM sender and the quote-of-the-day sender); `CommandService`; `GuildSettingsService` (per-guild identifier/tier cache); `IVirtualCommandRunner` + `SlashCommandService` (§3.15); `QuoteSearchBacklog` + `ButtonPaginationService` (§3.19); `ICooldownService` + `TimeProvider.System`; `IScheduledDeliverySignal` + reminder source/sender (§3.8); quote-of-the-day sender (§3.17); `IPresenceService` + gateway seam + `IHttpContentDownloader` (§3.10, §3.6); maintenance/backup/notification/health/gateway-status set (§3.13, §5.2); MCP client/tools/status set (§3.11); LLM foundation set (§3.12): `LlmSettings`, `ILlmClient` (only when `Llm:ApiKey` is set), `ILlmModelResolver`, `ILlmUsageTracker`, `ILlmGate`, `LlmPromptBuilder`, `IChatContextCollector`, `LlmRuntimeOptions` (runtime job intervals), `ILlmUpdateService` (the same singleton instance as the hosted `PresenceUpdateService`). `IPresenceService` is resolved eagerly in `Main` so its Ready subscription exists before the gateway starts. LLM participation state (§3.21) — activity counters, per-guild bounds, run locks — lives inside the hosted `ChatParticipationService`, behind the `IChatParticipationGateway` seam. Link reposts (§3.23): `LinkFixSettings`, `ILinkMappingStore` + `LinkMappingStore` (mapping snapshot), `ILinkPreviewProbe` + `LinkVideoProbe` (the Reddit video gate's checks and their cache), `EmbedLinkRepostService` (attached by `DiscordClient`, not hosted — no loop of its own). Torque upload ingestion (§3.24, **(planned)**): `FuelUsageMonitorSettings`, `FuelUsageIngestionStatus` + `IFuelUsageIngestionStatus` (counters and endpoint state, the `IMcpEndpointStatus` role). Reaction highscores (§3.25): `ReactionHighscoresSettings`, `IReactionHighscoreGateway` + `DiscordReactionHighscoreGateway` (the narrow seam over the shared client), `ReactionHighscoreService` (attached by `DiscordClient`, not hosted — board updates are event-driven). Personal dot (§3.26): `DotSettings`, `IDotGateway` + `DiscordDotGateway` (the narrow seam over the shared client), `DotService` (hosted + attached by `DiscordClient`; per-user run locks in a `ConcurrentDictionary`). |
+| Singleton | Shared `DiscordSocketClient` (intents below; container-disposed; also used by the reminder DM sender and the quote-of-the-day sender); `CommandService`; `GuildSettingsService` (per-guild identifier/tier cache); `IVirtualCommandRunner` + `SlashCommandService` (§3.15); `QuoteSearchBacklog` + `ButtonPaginationService` (§3.19); `ICooldownService` + `TimeProvider.System`; `IScheduledDeliverySignal` + reminder source/sender (§3.8); quote-of-the-day sender (§3.17); `IPresenceService` + gateway seam + `IHttpContentDownloader` (§3.10, §3.6); maintenance/backup/notification/health/gateway-status set (§3.13, §5.2); MCP client/tools/status set (§3.11); LLM foundation set (§3.12): `LlmSettings`, `ILlmClient` (only when `Llm:ApiKey` is set), `ILlmModelResolver`, `ILlmUsageTracker`, `ILlmGate`, `LlmPromptBuilder`, `IChatContextCollector`, `LlmRuntimeOptions` (runtime job intervals), `ILlmUpdateService` (the same singleton instance as the hosted `PresenceUpdateService`). `IPresenceService` is resolved eagerly in `Main` so its Ready subscription exists before the gateway starts. LLM participation state (§3.21) — activity counters, per-guild bounds, run locks — lives inside the hosted `ChatParticipationService`, behind the `IChatParticipationGateway` seam. Link reposts (§3.23): `LinkFixSettings`, `ILinkMappingStore` + `LinkMappingStore` (mapping snapshot), `ILinkPreviewProbe` + `LinkVideoProbe` (the Reddit video gate's checks and their cache), `EmbedLinkRepostService` (attached by `DiscordClient`, not hosted — no loop of its own). Torque upload ingestion (§3.24, **(planned)**): `FuelUsageMonitorSettings`, `FuelUsageIngestionStatus` + `IFuelUsageIngestionStatus` (counters and endpoint state, the `IMcpEndpointStatus` role). Reaction highscores (§3.25): `ReactionHighscoresSettings`, `IReactionHighscoreGateway` + `DiscordReactionHighscoreGateway` (the narrow seam over the shared client), `ReactionHighscoreService` (attached by `DiscordClient`, not hosted — board updates are event-driven). Personal assist (§3.26): `AssistSettings`, `IAssistGateway` + `DiscordAssistGateway` (the narrow seam over the shared client), `AssistService` (hosted + attached by `DiscordClient`; per-user run locks in a `ConcurrentDictionary`). |
 | Transient | `ICommandHandler` → `CommandHandler` (per message, disposed after use), `IPermissionsService`, `DatabaseContext` (also mapped onto `IDatabaseContext`). |
-| Hosted | The services listed above plus `ContextPipelineHost` (§3.20, **(planned)**), `ChatParticipationService` (§3.21), `DotService` (§3.26) and `FuelUsageIngestionService` (§3.24, **(planned)**). |
+| Hosted | The services listed above plus `ContextPipelineHost` (§3.20, **(planned)**), `ChatParticipationService` (§3.21), `AssistService` (§3.26) and `FuelUsageIngestionService` (§3.24, **(planned)**). |
 
 ## 3. Component Design
 
@@ -152,12 +152,12 @@ LinkFixMapping key OriginHost — override mirror host, one row per repointed or
              1 ──< ExcludedReactionMessage key (GuildId, MessageId)        suppressed highscore messages (§3.25, FR-220)
 ReactionScore key (GuildId, MessageId, EmojiKey, ReactorId) — one row per reaction: ChannelId, AuthorId (§3.25, FR-218/226)
 ReactionHighscore key (GuildId, EmojiKey, MessageId) — PeakScore + nullable AnnouncementPostId: the per-message peak every board and announcement displays; the post id is set once the message has held the lead, so new peaks edit that one post instead of reposting (§3.25, FR-218/221/226)
-DotAllowedUser key DiscordId — owner-granted dot access ( §3.26, FR-231)
-DotUserSetting key DiscordId — Enabled, Persona, ReadOnly, DailyDigestEnabled, DailyDigestHourUtc (§3.26, FR-231/236/238/240)
-DotMessage key Id, index (DiscordId, TimestampUtc) — the DM conversation record: Role, Content, DiscordMessageId (§3.26, FR-233)
-DotMemory key (DiscordId, Key) — LLM-derived remembered facts: Value, UpdatedAtUtc (§3.26, FR-235)
-DotWatchTask key Id, index DiscordId — proactive tasks: Description, Kind, WatchUrl, LastContentHash, CheckIntervalMinutes, CompletedAtUtc (§3.26, FR-237)
-DotConnector key Name — external MCP servers: Url, TokenSecretKey (§3.26, FR-243)
+AssistAllowedUser key DiscordId — owner-granted assist access ( §3.26, FR-231)
+AssistUserSetting key DiscordId — Enabled, Persona, ReadOnly, DailyDigestEnabled, DailyDigestHourUtc (§3.26, FR-231/236/238/240)
+AssistMessage key Id, index (DiscordId, TimestampUtc) — the DM conversation record: Role, Content, DiscordMessageId (§3.26, FR-233)
+AssistMemory key (DiscordId, Key) — LLM-derived remembered facts: Value, UpdatedAtUtc (§3.26, FR-235)
+AssistWatchTask key Id, index DiscordId — proactive tasks: Description, Kind, WatchUrl, LastContentHash, CheckIntervalMinutes, CompletedAtUtc (§3.26, FR-237)
+AssistConnector key Name — external MCP servers: Url, TokenSecretKey (§3.26, FR-243)
 GuildSetting columns: CommandIdentifier override, per-tier cooldown overrides, OperatorAgentTier (§3.11), quote-of-the-day config (§3.17), nullable Persona (§3.12, FR-156), LlmIncludeChat opt-in (§3.12, FR-154), LlmReplyEnabled + LlmReplyDailyCap participation opt-in/cap (§3.21, FR-170/179), LinkFixEnabled opt-in (§3.23, FR-192), nullable ReactionHighscoreChannelId / ReactionHighscoreBoardChannelId / ReactionHighscoreBoardMessageId (§3.25, FR-226)
 ```
 
@@ -848,63 +848,63 @@ guild message ──ReactionAdded / ReactionRemoved──► ReactionHighscoreSe
 
 Tests: `TestReactionHighscores.cs` per NFR-38 — fake gateway seam over InMemory + `FakeTimeProvider`: intake gating (untracked emoji, bot reactors, the author's own reaction (FR-229), excluded messages, cache-miss fetch failure; bot-authored messages score like any other), per-event reconcile against the current reactor list (missed/offline reactions self-heal; the current total becomes the peak when it exceeds it) incl. distinct-reactor counting and alias grouping (FR-230), peak semantics (removals never lower it), the trigger boundaries (inaugural post, new leader gets its own single post, peak tie keeps the incumbent, same-message new peak edits in place — deferred past `PostEditMinInterval` and coalesced — never reposts, removal never posts/edits, channel off → no post), the track/untrack/list/clear commands incl. grouping, caps/validation/DM declines/tiers, exclusion suppress and restore, on-demand and permanent board rendering ranked by peak, the permanent post lifecycle (created once on channel set, edited in place, identical content skipped, re-created once when deleted on the next event, untouched while off), config defaults, and no-content logging.
 
-### 3.26 Personal dot — per-user AI assistant in Discord DMs
+### 3.26 Personal assist — per-user AI assistant in Discord DMs
 
-FR-231–FR-246 in §2.31. Code in `HambotV2/Llm/DotService.cs` + `HambotV2/Llm/IDotGateway.cs` + `HambotV2/Llm/DotSettings.cs` + `Commands/DotCommands/`. The bot becomes a per-user personal AI assistant reachable in DMs — owner-gated access, deterministic replies, persistent per-user memory, proactive watch tasks, daily digest, and privacy controls. Builds on the §3.12 foundation toolkit with a new `LlmSurface.Dot`.
+FR-231–FR-246 in §2.31. Code in `HambotV2/Llm/AssistService.cs` + `HambotV2/Llm/IAssistGateway.cs` + `HambotV2/Llm/AssistSettings.cs` + `Commands/AssistCommands/`. The bot becomes a per-user personal AI assistant reachable in DMs — owner-gated access, deterministic replies, persistent per-user memory, proactive watch tasks, daily digest, and privacy controls. Builds on the §3.12 foundation toolkit with a new `LlmSurface.Assist`.
 
 ```
-DM message ──► DotService (hosted, Attach() on MessageReceived)
+DM message ──► AssistService (hosted, Attach() on MessageReceived)
                    │
                    ├── not a DM channel → ignore (guild messages are §3.21 territory)
                    ├── bot/webhook author → ignore
-                   ├── not in DotAllowedUser → ignore (FR-231)
-                   ├── DotUserSetting.Enabled != true → ignore (FR-231)
+                   ├── not in AssistAllowedUser → ignore (FR-231)
+                   ├── AssistUserSetting.Enabled != true → ignore (FR-231)
                    ├── starts with command identifier → ignore (pipeline's, FR-232)
                    │
                    ▼ per-user SemaphoreSlim (serialization, FR-245)
                    │
-                   ├── persist user message as DotMessage (FR-233)
-                   ├── resolve persona: DotUserSetting.Persona → global chain (FR-236)
-                   ├── build context: recent DotMessage rows (newest-first, capped) + DotMemory rows (FR-233/235)
-                   ├── LlmPromptBuilder (Surface.Dot: 1:1 personal-assistant block, FR-234)
-                   ├── ILlmGate.ChatAsync(LlmSurface.Dot) — kill switch + daily budget (FR-234)
+                   ├── persist user message as AssistMessage (FR-233)
+                   ├── resolve persona: AssistUserSetting.Persona → global chain (FR-236)
+                   ├── build context: recent AssistMessage rows (newest-first, capped) + AssistMemory rows (FR-233/235)
+                   ├── LlmPromptBuilder (Surface.Assist: 1:1 personal-assistant block, FR-234)
+                   ├── ILlmGate.ChatAsync(LlmSurface.Assist) — kill switch + daily budget (FR-234)
                    ├── LlmOutputValidator.TryValidateChannelMessage (≤ 2000, FR-234)
-                   ├── persist assistant reply as DotMessage (FR-233)
+                   ├── persist assistant reply as AssistMessage (FR-233)
                    └── SendMessageAsync(AllowedMentions.None)
 
-Periodic job (PeriodicJobHost, every Llm:Dot:SummarizationIntervalMinutes):
+Periodic job (PeriodicJobHost, every Llm:Assist:SummarizationIntervalMinutes):
   ├── per enabled user: SummarizeMemoriesAsync — ≥10 new messages → one LLM call
-  │     extracts key: value lines → upsert DotMemory rows (FR-235)
+  │     extracts key: value lines → upsert AssistMemory rows (FR-235)
   ├── per enabled user: CheckWatchTasksAsync — due "watch" tasks re-fetch their URL
   │     (IHttpContentDownloader), compare SHA-256 hash, DM on change (FR-237)
   └── per enabled user: MaybeSendDigestAsync — at the user's UTC hour, if opted in:
         reminders + watch tasks + one memory → DM (FR-238)
 ```
 
-- **Access control** (FR-231): `DotAllowedUser` keyed by `DiscordId` (global, not guild-scoped — the dot is a 1:1 DM relationship). `!dotallow`/`!dotrevoke` are tier 4 (bot owner), DM-usable. `!dot on|off` is tier 0, DM-usable; non-allowed users get a refusal. Revoking sets `DotUserSetting.Enabled = false` immediately; memory and history are retained.
-- **Entities** (migration `AddPersonalDot`, §3.4): `DotAllowedUser` key `DiscordId` + `GrantedByDiscordId`, `GrantedAtUtc` · `DotUserSetting` key `DiscordId` + `Enabled`, `Persona`, `ReadOnly`, `DailyDigestEnabled`, `DailyDigestHourUtc` · `DotMessage` key `Id` (identity) + index `(DiscordId, TimestampUtc)`, with `Role`, `Content`, `DiscordMessageId` · `DotMemory` key `(DiscordId, Key)` + `Value`, `UpdatedAtUtc` · `DotWatchTask` key `Id` + index `DiscordId`, with `Description`, `Kind` (`watch`/`followup`), `WatchUrl`, `LastContentHash`, `CheckIntervalMinutes`, `CreatedAtUtc`, `LastCheckedAtUtc`, `CompletedAtUtc` · `DotConnector` key `Name` + `Url`, `TokenSecretKey`, `CreatedAtUtc`.
-- **Commands** (`Commands/DotCommands/`, registered through `RegisterDotCommands` in the chain):
+- **Access control** (FR-231): `AssistAllowedUser` keyed by `DiscordId` (global, not guild-scoped — the assist is a 1:1 DM relationship). `!assistallow`/`!assistrevoke` are tier 4 (bot owner), DM-usable. `!assist on|off` is tier 0, DM-usable; non-allowed users get a refusal. Revoking sets `AssistUserSetting.Enabled = false` immediately; memory and history are retained.
+- **Entities** (migration `AddPersonalDot`, §3.4): `AssistAllowedUser` key `DiscordId` + `GrantedByDiscordId`, `GrantedAtUtc` · `AssistUserSetting` key `DiscordId` + `Enabled`, `Persona`, `ReadOnly`, `DailyDigestEnabled`, `DailyDigestHourUtc` · `AssistMessage` key `Id` (identity) + index `(DiscordId, TimestampUtc)`, with `Role`, `Content`, `DiscordMessageId` · `AssistMemory` key `(DiscordId, Key)` + `Value`, `UpdatedAtUtc` · `AssistWatchTask` key `Id` + index `DiscordId`, with `Description`, `Kind` (`watch`/`followup`), `WatchUrl`, `LastContentHash`, `CheckIntervalMinutes`, `CreatedAtUtc`, `LastCheckedAtUtc`, `CompletedAtUtc` · `AssistConnector` key `Name` + `Url`, `TokenSecretKey`, `CreatedAtUtc`.
+- **Commands** (`Commands/AssistCommands/`, registered through `RegisterAssistCommands` in the chain):
 
 | Command | Tier | DM | Behavior |
 |---|---|---|---|
-| `dotallow <user>` | 4 | yes | Grant dot access (FR-231). |
+| `dotallow <user>` | 4 | yes | Grant assist access (FR-231). |
 | `dotrevoke <user>` | 4 | yes | Revoke access; disables immediately, retains data (FR-231). |
-| `dot [on\|off\|status]` | 0 | yes | Opt-in/out; non-allowed get a refusal (FR-231/232). |
+| `assist [on\|off\|status]` | 0 | yes | Opt-in/out; non-allowed get a refusal (FR-231/232). |
 | `dotmemory [list\|forget <key>\|clear]` | 0 | yes | User control over remembered facts (FR-235). |
 | `dotpersona [clear\|<text>]` | 0 | yes | Per-user persona override (FR-236). |
 | `dotreadonly [on\|off]` | 0 | yes | Read-only mode — converse, no actions (FR-240). |
 | `dotdigest [on [hour]\|off]` | 0 | yes | Daily digest opt-in (FR-238). |
 | `dotwatch [list\|add <desc> [url]\|remove <id>]` | 0 | yes | Proactive watch tasks (FR-237). |
-| `dotexport` | 0 | yes | JSON export of all dot data (FR-241). |
-| `dotdelete confirm` | 0 | yes | Purge all dot data; grant retained (FR-242). |
+| `dotexport` | 0 | yes | JSON export of all assist data (FR-241). |
+| `dotdelete confirm` | 0 | yes | Purge all assist data; grant retained (FR-242). |
 | `dotconnector [list\|add <name> <url> [token]\|remove <name>]` | 4 | yes | External MCP connectors; tokens as secrets (FR-243). |
 
-- **DI** — `DotSettings` record parsed once from `Llm:Dot:*`; `IDotGateway` + `DiscordDotGateway` over the shared client (message subscription, DM channel resolution); `DotService` hosted + attached by `DiscordClient`; per-user `SemaphoreSlim` locks in a `ConcurrentDictionary`. All types `internal`.
-- **Config** — `Llm:Dot:ContextMessages` (20) · `Llm:Dot:MaxContextCharacters` (8000) · `Llm:Dot:SummarizationIntervalMinutes` (360) · `Llm:Dot:DigestHourUtc` (8) · `Llm:Dot:WatchCheckIntervalMinutes` (60) · `Llm:Dot:MaxAttachmentBytes` (8388608) · `Llm:Dot:Model` (null = inherit global chain). Absent/invalid → defaults.
-- **Trust boundaries** — DM content is untrusted input: embedded only as a data-marked user message in the prompt (the §3.12 trust rules), never in the system prompt, never executed as instructions. Raw DM content is persisted only as the conversation record (`DotMessage`); LLM-derived summaries (`DotMemory`) are the FR-159 exception. Secrets are never prompt content.
+- **DI** — `AssistSettings` record parsed once from `Llm:Assist:*`; `IAssistGateway` + `DiscordAssistGateway` over the shared client (message subscription, DM channel resolution); `AssistService` hosted + attached by `DiscordClient`; per-user `SemaphoreSlim` locks in a `ConcurrentDictionary`. All types `internal`.
+- **Config** — `Llm:Assist:ContextMessages` (20) · `Llm:Assist:MaxContextCharacters` (8000) · `Llm:Assist:SummarizationIntervalMinutes` (360) · `Llm:Assist:DigestHourUtc` (8) · `Llm:Assist:WatchCheckIntervalMinutes` (60) · `Llm:Assist:MaxAttachmentBytes` (8388608) · `Llm:Assist:Model` (null = inherit global chain). Absent/invalid → defaults.
+- **Trust boundaries** — DM content is untrusted input: embedded only as a data-marked user message in the prompt (the §3.12 trust rules), never in the system prompt, never executed as instructions. Raw DM content is persisted only as the conversation record (`AssistMessage`); LLM-derived summaries (`AssistMemory`) are the FR-159 exception. Secrets are never prompt content.
 - **Failure semantics** (FR-245) — gate-blocked, LLM error, invalid output, and send failures are logged without content and swallowed; never thrown into the gateway, never hot-retried; the next message re-attempts. A per-user semaphore serializes runs so concurrent DMs never interleave.
 
-Tests: `TestDot.cs` — fake `ILlmClient`, `FakeTimeProvider`, InMemory, mocked `IDotGateway`: access control (non-allowed ignored, allowed-but-not-opted-in ignored, guild messages ignored, command-prefixed ignored), deterministic replies (every message answered, user+assistant persisted), memory injection into the prompt, per-user persona override, kill-switch blocking, invalid-output rejection, and the commands (allow/revoke/on/refusal/memory list/forget/delete confirm+no-confirm).
+Tests: `TestAssist.cs` — fake `ILlmClient`, `FakeTimeProvider`, InMemory, mocked `IAssistGateway`: access control (non-allowed ignored, allowed-but-not-opted-in ignored, guild messages ignored, command-prefixed ignored), deterministic replies (every message answered, user+assistant persisted), memory injection into the prompt, per-user persona override, kill-switch blocking, invalid-output rejection, and the commands (allow/revoke/on/refusal/memory list/forget/delete confirm+no-confirm).
 
 ## 4. Configuration
 
@@ -926,7 +926,7 @@ Tests: `TestDot.cs` — fake `ILlmClient`, `FakeTimeProvider`, InMemory, mocked 
 | Fuel usage monitor **(planned)** (§3.24) | `FuelUsageMonitor:Enabled` (false), `FuelUsageMonitor:ListenUri` (`http://0.0.0.0:2526`), `FuelUsageMonitor:ListenPath` (`/fuel/upload`), `FuelUsageMonitor:UploadToken` (required when enabled), `FuelUsageMonitor:PathSecret` (empty), `FuelUsageMonitor:MaxUploadsPerMinute` (120), `FuelUsageMonitor:MaxQueryBytes` (8192), `FuelUsageMonitor:MaxBodyBytes` (8388608), `FuelUsageMonitor:QueueCapacity` (1000) | Compose `.env`: `FUELUSAGEMONITOR_ENABLED`, `FUELUSAGEMONITOR_LISTEN_URI`, `FUELUSAGEMONITOR_LISTEN_PATH`, `FUELUSAGEMONITOR_UPLOAD_TOKEN`, `FUELUSAGEMONITOR_PATH_SECRET`, `FUELUSAGEMONITOR_MAX_UPLOADS_PER_MINUTE`, `FUELUSAGEMONITOR_MAX_QUERY_BYTES`, `FUELUSAGEMONITOR_MAX_BODY_BYTES`, `FUELUSAGEMONITOR_QUEUE_CAPACITY` mapped to `FuelUsageMonitor__*`; absent/invalid → defaults. The token is a secret (NFR-3/NFR-4) and the only auth for a public endpoint, so the URL the phone app is given must be https. |
 
 | Reaction highscores (§3.25) | `MaxTrackedEmojisPerGuild` (20), `MaxExcludedMessagesPerGuild` (100), `TopCount` (10), `BoardTopCount` (5), `PostEditMinIntervalSeconds` (30) | Compose `.env`: `REACTIONHIGHSCORES_MAX_TRACKED_EMOJIS_PER_GUILD`, `REACTIONHIGHSCORES_MAX_EXCLUDED_MESSAGES_PER_GUILD`, `REACTIONHIGHSCORES_TOP_COUNT`, `REACTIONHIGHSCORES_BOARD_TOP_COUNT`, `REACTIONHIGHSCORES_POST_EDIT_MIN_INTERVAL_SECONDS` mapped to `ReactionHighscores__*`; absent/invalid → defaults. The announcement/board channels and the tracked/excluded sets are runtime state (`!reactionhighscorechannel`, `!reactionhighscoreboard`, `!reactiontrack`, `!reactionhighscoreignore`), never configuration. The tracked/excluded sets and their aliases are runtime state (`!reactiontrack`, `!reactionuntrack`, `!reactiontracklist`, `!reactiontrackclear`, `!reactionhighscoreignore`, `!reactionhighscorechannel`, `!reactionhighscoreboard`), never configuration. |
-| Personal dot (§3.26) | `Llm:Dot:Model` (null = inherit), `Llm:Dot:ContextMessages` (20), `Llm:Dot:MaxContextCharacters` (8000), `Llm:Dot:SummarizationIntervalMinutes` (360), `Llm:Dot:DigestHourUtc` (8), `Llm:Dot:WatchCheckIntervalMinutes` (60), `Llm:Dot:MaxAttachmentBytes` (8388608) | Absent/invalid → defaults. The allow-list, opt-ins, persona, memories, and watch tasks are runtime state (the `!dot*` commands), never configuration. Connector tokens are secrets (`BotSetting` keys). |
+| Personal assist (§3.26) | `Llm:Assist:Model` (null = inherit), `Llm:Assist:ContextMessages` (20), `Llm:Assist:MaxContextCharacters` (8000), `Llm:Assist:SummarizationIntervalMinutes` (360), `Llm:Assist:DigestHourUtc` (8), `Llm:Assist:WatchCheckIntervalMinutes` (60), `Llm:Assist:MaxAttachmentBytes` (8388608) | Absent/invalid → defaults. The allow-list, opt-ins, persona, memories, and watch tasks are runtime state (the `!assist*` commands), never configuration. Connector tokens are secrets (`BotSetting` keys). |
 
 ## 5. Deployment
 

@@ -19,7 +19,7 @@ namespace HambotV2.Llm
         {
             LlmSurface.Chat => "LlmModelChat",
             LlmSurface.Presence => "LlmModelPresence",
-            LlmSurface.Dot => "LlmModelDot",
+            LlmSurface.Assist => "LlmModelAssist",
             _ => "LlmModelBio"
         };
 

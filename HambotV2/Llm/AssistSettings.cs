@@ -1,10 +1,10 @@
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The optional <c>Llm:Dot:*</c> configuration section for the personal dot (§3.26).
+    /// The optional <c>Llm:Assist:*</c> configuration section for the personal assist (§3.26).
     /// Absent or invalid entries fall back to the shipped defaults.
     /// </summary>
-    internal sealed record DotSettings
+    internal sealed record AssistSettings
     {
         public const int DefaultContextMessages = 20;
         public const int DefaultMaxContextCharacters = 8000;
@@ -22,7 +22,7 @@ namespace HambotV2.Llm
         /// <summary>Interval of the memory-summarization job, in minutes.</summary>
         public int SummarizationIntervalMinutes { get; init; } = DefaultSummarizationIntervalMinutes;
 
-        /// <summary>Default UTC hour (0-23) for the daily digest; per-user override via DotUserSetting.</summary>
+        /// <summary>Default UTC hour (0-23) for the daily digest; per-user override via AssistUserSetting.</summary>
         public int DigestHourUtc { get; init; } = DefaultDigestHourUtc;
 
         /// <summary>Default re-check interval for web-monitoring watch tasks, in minutes.</summary>
@@ -31,16 +31,16 @@ namespace HambotV2.Llm
         /// <summary>Max bytes downloaded per DM attachment.</summary>
         public long MaxAttachmentBytes { get; init; } = DefaultMaxAttachmentBytes;
 
-        public static DotSettings FromConfiguration(IConfiguration? configuration)
+        public static AssistSettings FromConfiguration(IConfiguration? configuration)
         {
-            return new DotSettings
+            return new AssistSettings
             {
-                ContextMessages = Int(configuration, "Llm:Dot:ContextMessages", DefaultContextMessages, minimum: 1),
-                MaxContextCharacters = Int(configuration, "Llm:Dot:MaxContextCharacters", DefaultMaxContextCharacters, minimum: 1),
-                SummarizationIntervalMinutes = Int(configuration, "Llm:Dot:SummarizationIntervalMinutes", DefaultSummarizationIntervalMinutes, minimum: 1),
-                DigestHourUtc = Int(configuration, "Llm:Dot:DigestHourUtc", DefaultDigestHourUtc, minimum: 0),
-                WatchCheckIntervalMinutes = Int(configuration, "Llm:Dot:WatchCheckIntervalMinutes", DefaultWatchCheckIntervalMinutes, minimum: 1),
-                MaxAttachmentBytes = Long(configuration, "Llm:Dot:MaxAttachmentBytes", DefaultMaxAttachmentBytes, minimum: 1)
+                ContextMessages = Int(configuration, "Llm:Assist:ContextMessages", DefaultContextMessages, minimum: 1),
+                MaxContextCharacters = Int(configuration, "Llm:Assist:MaxContextCharacters", DefaultMaxContextCharacters, minimum: 1),
+                SummarizationIntervalMinutes = Int(configuration, "Llm:Assist:SummarizationIntervalMinutes", DefaultSummarizationIntervalMinutes, minimum: 1),
+                DigestHourUtc = Int(configuration, "Llm:Assist:DigestHourUtc", DefaultDigestHourUtc, minimum: 0),
+                WatchCheckIntervalMinutes = Int(configuration, "Llm:Assist:WatchCheckIntervalMinutes", DefaultWatchCheckIntervalMinutes, minimum: 1),
+                MaxAttachmentBytes = Long(configuration, "Llm:Assist:MaxAttachmentBytes", DefaultMaxAttachmentBytes, minimum: 1)
             };
         }
 

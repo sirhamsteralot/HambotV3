@@ -2,17 +2,17 @@ using Discord;
 using HambotV2.Connections;
 using Microsoft.EntityFrameworkCore;
 
-namespace HambotV2.Commands.DotCommands
+namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
-    /// Grants a user access to a personal dot (FR-231): the dot is not self-service — the bot
+    /// Grants a user access to a personal assist (FR-231): the assist is not self-service — the bot
     /// owner designates who gets one. Tier 4 (bot owner), DM-usable. Persisted in
-    /// <see cref="DatabaseContext.DotAllowedUser"/> keyed by Discord id.
+    /// <see cref="DatabaseContext.AssistAllowedUser"/> keyed by Discord id.
     /// </summary>
-    internal sealed class DotAllowCommand : ICommand
+    internal sealed class AssistAllowCommand : ICommand
     {
-        public string Name => "dotallow";
-        public string Description => "Grants a user access to a personal dot (bot owner only)";
+        public string Name => "assistallow";
+        public string Description => "Grants a user access to a personal assist (bot owner only)";
         public string Usage => "dotallow <user>";
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.Llm;
@@ -26,14 +26,14 @@ namespace HambotV2.Commands.DotCommands
                 return;
             }
 
-            bool exists = await context.DbContext.DotAllowedUsers.AnyAsync(row => row.DiscordId == targetUserId);
+            bool exists = await context.DbContext.AssistAllowedUsers.AnyAsync(row => row.DiscordId == targetUserId);
             if (exists)
             {
-                await message.Channel.SendMessageAsync($"User <@{targetUserId}> already has dot access.");
+                await message.Channel.SendMessageAsync($"User <@{targetUserId}> already has assist access.");
                 return;
             }
 
-            context.DbContext.DotAllowedUsers.Add(new DatabaseContext.DotAllowedUser
+            context.DbContext.AssistAllowedUsers.Add(new DatabaseContext.AssistAllowedUser
             {
                 DiscordId = targetUserId,
                 GrantedByDiscordId = message.Author.Id,
@@ -41,7 +41,7 @@ namespace HambotV2.Commands.DotCommands
             });
             await context.DbContext.SaveChangesAsync();
 
-            await message.Channel.SendMessageAsync($"Dot access granted to <@{targetUserId}>. They can now opt in with !dot on in DMs.");
+            await message.Channel.SendMessageAsync($"Assist access granted to <@{targetUserId}>. They can now opt in with !assist on in DMs.");
         }
     }
 }

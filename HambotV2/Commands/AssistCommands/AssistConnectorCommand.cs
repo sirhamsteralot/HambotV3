@@ -3,18 +3,18 @@ using HambotV2.Connections;
 using HambotV2.Llm;
 using Microsoft.EntityFrameworkCore;
 
-namespace HambotV2.Commands.DotCommands
+namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
     /// MCP connector management (FR-243): the bot owner registers external MCP servers whose tools
-    /// the dot can call on the user's behalf. <c>!dotconnector add &lt;name&gt; &lt;url&gt; [token]</c>,
-    /// <c>!dotconnector remove &lt;name&gt;</c>, <c>!dotconnector list</c>. Tier 4, DM-usable.
+    /// the assist can call on the user's behalf. <c>!assistconnector add &lt;name&gt; &lt;url&gt; [token]</c>,
+    /// <c>!assistconnector remove &lt;name&gt;</c>, <c>!assistconnector list</c>. Tier 4, DM-usable.
     /// Tokens are stored as secrets (BotSetting), never in the connector row.
     /// </summary>
-    internal sealed class DotConnectorCommand : ICommand
+    internal sealed class AssistConnectorCommand : ICommand
     {
-        public string Name => "dotconnector";
-        public string Description => "Manages external MCP connectors for the dot (bot owner only)";
+        public string Name => "assistconnector";
+        public string Description => "Manages external MCP connectors for the assist (bot owner only)";
         public string Usage => "dotconnector [list|add <name> <url> [token]|remove <name>]";
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.Llm;
@@ -29,7 +29,7 @@ namespace HambotV2.Commands.DotCommands
                 case null:
                 case "list":
                     {
-                        var connectors = await context.DbContext.DotConnectors
+                        var connectors = await context.DbContext.AssistConnectors
                             .OrderBy(row => row.Name)
                             .ToListAsync();
                         if (connectors.Count == 0)
@@ -47,14 +47,14 @@ namespace HambotV2.Commands.DotCommands
                         string? name = arguments.Get(1)?.ToLowerInvariant();
                         string? url = arguments.Get(2);
                         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url)
-                            || name.Length > DatabaseContext.DotConnector.MaxNameLength
+                            || name.Length > DatabaseContext.AssistConnector.MaxNameLength
                             || !Uri.TryCreate(url, UriKind.Absolute, out _))
                         {
                             await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
                             return;
                         }
 
-                        bool exists = await context.DbContext.DotConnectors.AnyAsync(row => row.Name == name);
+                        bool exists = await context.DbContext.AssistConnectors.AnyAsync(row => row.Name == name);
                         if (exists)
                         {
                             await message.Channel.SendMessageAsync($"Connector '{name}' already exists.");
@@ -65,11 +65,11 @@ namespace HambotV2.Commands.DotCommands
                         string? token = arguments.Get(3);
                         if (!string.IsNullOrWhiteSpace(token))
                         {
-                            tokenSecretKey = $"DotConnectorToken:{name}";
+                            tokenSecretKey = $"AssistConnectorToken:{name}";
                             await BotSettingOverride.SetAsync(context.DbContext, tokenSecretKey, token);
                         }
 
-                        context.DbContext.DotConnectors.Add(new DatabaseContext.DotConnector
+                        context.DbContext.AssistConnectors.Add(new DatabaseContext.AssistConnector
                         {
                             Name = name,
                             Url = url,
@@ -88,13 +88,13 @@ namespace HambotV2.Commands.DotCommands
                             await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
                             return;
                         }
-                        var connector = await context.DbContext.DotConnectors.FindAsync([name]);
+                        var connector = await context.DbContext.AssistConnectors.FindAsync([name]);
                         if (connector is null)
                         {
                             await message.Channel.SendMessageAsync($"No connector '{name}'.");
                             return;
                         }
-                        context.DbContext.DotConnectors.Remove(connector);
+                        context.DbContext.AssistConnectors.Remove(connector);
                         if (connector.TokenSecretKey is not null)
                             await BotSettingOverride.ClearAsync(context.DbContext, connector.TokenSecretKey);
                         await context.DbContext.SaveChangesAsync();

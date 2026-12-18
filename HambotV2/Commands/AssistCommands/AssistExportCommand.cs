@@ -4,17 +4,17 @@ using Discord;
 using HambotV2.Connections;
 using Microsoft.EntityFrameworkCore;
 
-namespace HambotV2.Commands.DotCommands
+namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
-    /// Full data export (FR-248): <c>!dotexport</c> dumps the invoker's DotMessage and DotMemory
+    /// Full data export (FR-248): <c>!assistexport</c> dumps the invoker's AssistMessage and AssistMemory
     /// rows as JSON. Tier 0, DM-usable.
     /// </summary>
-    internal sealed class DotExportCommand : ICommand
+    internal sealed class AssistExportCommand : ICommand
     {
-        public string Name => "dotexport";
-        public string Description => "Exports all your dot data (messages, memories) as JSON";
-        public string Usage => "dotexport";
+        public string Name => "assistexport";
+        public string Description => "Exports all your assist data (messages, memories) as JSON";
+        public string Usage => "assistexport";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 
@@ -22,19 +22,19 @@ namespace HambotV2.Commands.DotCommands
         {
             ulong userId = message.Author.Id;
 
-            var messages = await context.DbContext.DotMessages
+            var messages = await context.DbContext.AssistMessages
                 .Where(row => row.DiscordId == userId)
                 .OrderBy(row => row.TimestampUtc)
                 .Select(row => new { row.TimestampUtc, row.Role, row.Content })
                 .ToListAsync();
 
-            var memories = await context.DbContext.DotMemories
+            var memories = await context.DbContext.AssistMemories
                 .Where(row => row.DiscordId == userId)
                 .OrderBy(row => row.Key)
                 .Select(row => new { row.Key, row.Value, row.UpdatedAtUtc })
                 .ToListAsync();
 
-            var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+            var setting = await context.DbContext.AssistUserSettings.FindAsync([userId]);
 
             var export = new
             {
@@ -55,7 +55,7 @@ namespace HambotV2.Commands.DotCommands
 
             // Discord messages cap at 2000 chars; send as a file attachment.
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-            await message.Channel.SendFileAsync(stream, $"dot-export-{userId}.json", "Your dot data export.");
+            await message.Channel.SendFileAsync(stream, $"assist-export-{userId}.json", "Your assist data export.");
         }
     }
 }

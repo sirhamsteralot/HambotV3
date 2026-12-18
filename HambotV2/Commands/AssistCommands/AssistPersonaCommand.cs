@@ -2,18 +2,18 @@ using Discord;
 using HambotV2.Connections;
 using HambotV2.Llm;
 
-namespace HambotV2.Commands.DotCommands
+namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
-    /// Per-user persona for the dot (FR-236): <c>!dotpersona &lt;text&gt;</c> sets the dot's
-    /// personality for the invoker, <c>!dotpersona clear</c> removes the override (the global
+    /// Per-user persona for the assist (FR-236): <c>!assistpersona &lt;text&gt;</c> sets the assist's
+    /// personality for the invoker, <c>!assistpersona clear</c> removes the override (the global
     /// persona chain applies again), no args shows the current effective persona.
     /// Tier 0, DM-usable.
     /// </summary>
-    internal sealed class DotPersonaCommand : ICommand
+    internal sealed class AssistPersonaCommand : ICommand
     {
-        public string Name => "dotpersona";
-        public string Description => "Shows or sets your dot's personal persona";
+        public string Name => "assistpersona";
+        public string Description => "Shows or sets your assist's personal persona";
         public string Usage => "dotpersona [clear|<text>]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
@@ -22,13 +22,13 @@ namespace HambotV2.Commands.DotCommands
         {
             ulong userId = message.Author.Id;
             var arguments = CommandArguments.Parse(message.Content);
-            var setting = await context.DbContext.DotUserSettings.FindAsync([userId]);
+            var setting = await context.DbContext.AssistUserSettings.FindAsync([userId]);
 
             if (arguments.Count == 0)
             {
                 string effective = setting?.Persona
                     ?? LlmPersona.ResolveEffective(context.DbContext, guildId: null, new LlmSettings());
-                await message.Channel.SendMessageAsync($"Your dot's persona:\n{effective}");
+                await message.Channel.SendMessageAsync($"Your assist's persona:\n{effective}");
                 return;
             }
 
@@ -52,12 +52,12 @@ namespace HambotV2.Commands.DotCommands
 
             if (setting is null)
             {
-                setting = new DatabaseContext.DotUserSetting { DiscordId = userId };
-                context.DbContext.DotUserSettings.Add(setting);
+                setting = new DatabaseContext.AssistUserSetting { DiscordId = userId };
+                context.DbContext.AssistUserSettings.Add(setting);
             }
             setting.Persona = text;
             await context.DbContext.SaveChangesAsync();
-            await message.Channel.SendMessageAsync("Your dot's persona has been updated.");
+            await message.Channel.SendMessageAsync("Your assist's persona has been updated.");
         }
     }
 }

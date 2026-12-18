@@ -1,6 +1,6 @@
 using Discord;
 using HambotV2.Commands;
-using HambotV2.Commands.DotCommands;
+using HambotV2.Commands.AssistCommands;
 using HambotV2.Connections;
 using HambotV2.Llm;
 using Microsoft.EntityFrameworkCore;
@@ -13,11 +13,11 @@ using Moq;
 namespace BotTests
 {
     /// <summary>
-    /// Personal dot (Phase D, §3.26): a fake <see cref="ILlmClient"/>, <see cref="FakeTimeProvider"/>,
-    /// an InMemory database, and a mocked <see cref="IDotGateway"/> — no network, no Discord gateway.
+    /// Personal assist (Phase D, §3.26): a fake <see cref="ILlmClient"/>, <see cref="FakeTimeProvider"/>,
+    /// an InMemory database, and a mocked <see cref="IAssistGateway"/> — no network, no Discord gateway.
     /// </summary>
     [TestClass]
-    public sealed class TestDot
+    public sealed class TestAssist
     {
         private const ulong UserId = 100;
         private const ulong BotOwnerId = 999;
@@ -29,7 +29,7 @@ namespace BotTests
             public Exception? Failure { get; set; }
             public List<IReadOnlyList<LlmMessage>> Calls { get; } = new();
             public List<string> RequestedModels { get; } = new();
-            public string Reply { get; set; } = "a dot reply";
+            public string Reply { get; set; } = "a assist reply";
 
             public Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, string model, CancellationToken cancellationToken = default)
             {
@@ -50,7 +50,7 @@ namespace BotTests
             public required FakeTimeProvider Time { get; init; }
             public required FakeLlmClient Client { get; init; }
             public required LlmGate Gate { get; init; }
-            public required DotService Service { get; init; }
+            public required AssistService Service { get; init; }
             public required List<string> Sent { get; init; }
         }
 
@@ -70,7 +70,7 @@ namespace BotTests
             var client = new FakeLlmClient();
             var tracker = new LlmUsageTracker(time);
             var llmSettings = new LlmSettings { ApiKey = "test-key", DailyRequestBudget = 500 };
-            var dotSettings = new DotSettings();
+            var dotSettings = new AssistSettings();
 
             var services = new ServiceCollection();
             services.AddSingleton<IDatabaseContext>(database);
@@ -81,7 +81,7 @@ namespace BotTests
             var gate = new LlmGate(client, tracker, llmSettings, modelResolver, NullLogger<LlmGate>.Instance);
 
             var sent = new List<string>();
-            var gateway = new Mock<IDotGateway>();
+            var gateway = new Mock<IAssistGateway>();
             gateway.SetupGet(g => g.BotUserId).Returns(BotId);
 
             // The gateway's DM channel capture
@@ -97,7 +97,7 @@ namespace BotTests
             provider = services.BuildServiceProvider();
             scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
 
-            var service = new DotService(
+            var service = new AssistService(
                 llmSettings,
                 dotSettings,
                 gate,
@@ -106,7 +106,7 @@ namespace BotTests
                 gateway.Object,
                 Config(),
                 time,
-                NullLogger<DotService>.Instance);
+                NullLogger<AssistService>.Instance);
 
             return new Rig
             {
@@ -164,13 +164,13 @@ namespace BotTests
 
         private static async Task AllowAndEnableAsync(DatabaseContext database, ulong userId)
         {
-            database.DotAllowedUsers.Add(new DatabaseContext.DotAllowedUser
+            database.AssistAllowedUsers.Add(new DatabaseContext.AssistAllowedUser
             {
                 DiscordId = userId,
                 GrantedByDiscordId = BotOwnerId,
                 GrantedAtUtc = DateTimeOffset.UtcNow
             });
-            database.DotUserSettings.Add(new DatabaseContext.DotUserSetting
+            database.AssistUserSettings.Add(new DatabaseContext.AssistUserSetting
             {
                 DiscordId = userId,
                 Enabled = true
@@ -185,7 +185,7 @@ namespace BotTests
         {
             var rig = CreateRig();
             var sent = new List<string>();
-            var message = CreateDmMessage(UserId, "hello dot", sent);
+            var message = CreateDmMessage(UserId, "hello assist", sent);
 
             await rig.Service.HandleMessageAsync(message.Object);
 
@@ -197,7 +197,7 @@ namespace BotTests
         public async Task Dot_Ignores_Dm_From_Allowed_But_Not_Opted_In_User()
         {
             var rig = CreateRig();
-            rig.Database.DotAllowedUsers.Add(new DatabaseContext.DotAllowedUser
+            rig.Database.AssistAllowedUsers.Add(new DatabaseContext.AssistAllowedUser
             {
                 DiscordId = UserId,
                 GrantedByDiscordId = BotOwnerId,
@@ -206,7 +206,7 @@ namespace BotTests
             await rig.Database.SaveChangesAsync();
 
             var sent = new List<string>();
-            var message = CreateDmMessage(UserId, "hello dot", sent);
+            var message = CreateDmMessage(UserId, "hello assist", sent);
             await rig.Service.HandleMessageAsync(message.Object);
 
             Assert.AreEqual(0, rig.Client.Calls.Count);
@@ -233,7 +233,7 @@ namespace BotTests
 
             await rig.Service.HandleMessageAsync(message.Object);
 
-            Assert.AreEqual(0, rig.Client.Calls.Count, "Guild messages are never dot territory");
+            Assert.AreEqual(0, rig.Client.Calls.Count, "Guild messages are never assist territory");
         }
 
         [TestMethod]
@@ -263,7 +263,7 @@ namespace BotTests
 
             Assert.AreEqual(1, rig.Client.Calls.Count, "Deterministic: every message gets a reply");
             Assert.AreEqual(1, sent.Count);
-            Assert.AreEqual("a dot reply", sent[0]);
+            Assert.AreEqual("a assist reply", sent[0]);
         }
 
         [TestMethod]
@@ -276,12 +276,12 @@ namespace BotTests
             var message = CreateDmMessage(UserId, "remember this", sent);
             await rig.Service.HandleMessageAsync(message.Object);
 
-            var rows = await rig.Database.DotMessages.Where(r => r.DiscordId == UserId).OrderBy(r => r.Id).ToListAsync();
+            var rows = await rig.Database.AssistMessages.Where(r => r.DiscordId == UserId).OrderBy(r => r.Id).ToListAsync();
             Assert.AreEqual(2, rows.Count);
             Assert.AreEqual("user", rows[0].Role);
             Assert.AreEqual("remember this", rows[0].Content);
             Assert.AreEqual("assistant", rows[1].Role);
-            Assert.AreEqual("a dot reply", rows[1].Content);
+            Assert.AreEqual("a assist reply", rows[1].Content);
         }
 
         [TestMethod]
@@ -289,7 +289,7 @@ namespace BotTests
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
-            rig.Database.DotMemories.Add(new DatabaseContext.DotMemory
+            rig.Database.AssistMemories.Add(new DatabaseContext.AssistMemory
             {
                 DiscordId = UserId,
                 Key = "likes-coffee",
@@ -312,7 +312,7 @@ namespace BotTests
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
-            var setting = await rig.Database.DotUserSettings.FindAsync([UserId]);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
             setting!.Persona = "You are a pirate assistant.";
             await rig.Database.SaveChangesAsync();
 
@@ -358,14 +358,14 @@ namespace BotTests
         public async Task DotAllow_Grants_Access()
         {
             var rig = CreateRig();
-            var command = new DotAllowCommand();
+            var command = new AssistAllowCommand();
             var sent = new List<string>();
             var message = CreateCommandMessage(BotOwnerId, $"dotallow <@{UserId}>", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            Assert.IsTrue(await rig.Database.DotAllowedUsers.AnyAsync(r => r.DiscordId == UserId));
+            Assert.IsTrue(await rig.Database.AssistAllowedUsers.AnyAsync(r => r.DiscordId == UserId));
         }
 
         [TestMethod]
@@ -374,23 +374,23 @@ namespace BotTests
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
 
-            var command = new DotRevokeCommand();
+            var command = new AssistRevokeCommand();
             var sent = new List<string>();
             var message = CreateCommandMessage(BotOwnerId, $"dotrevoke <@{UserId}>", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            Assert.IsFalse(await rig.Database.DotAllowedUsers.AnyAsync(r => r.DiscordId == UserId));
-            var setting = await rig.Database.DotUserSettings.FindAsync([UserId]);
-            Assert.IsFalse(setting!.Enabled, "Revoking disables the dot immediately");
+            Assert.IsFalse(await rig.Database.AssistAllowedUsers.AnyAsync(r => r.DiscordId == UserId));
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
+            Assert.IsFalse(setting!.Enabled, "Revoking disables the assist immediately");
         }
 
         [TestMethod]
-        public async Task DotCommand_On_Enables_For_Allowed_User()
+        public async Task AssistCommand_On_Enables_For_Allowed_User()
         {
             var rig = CreateRig();
-            rig.Database.DotAllowedUsers.Add(new DatabaseContext.DotAllowedUser
+            rig.Database.AssistAllowedUsers.Add(new DatabaseContext.AssistAllowedUser
             {
                 DiscordId = UserId,
                 GrantedByDiscordId = BotOwnerId,
@@ -398,37 +398,37 @@ namespace BotTests
             });
             await rig.Database.SaveChangesAsync();
 
-            var command = new DotCommand();
+            var command = new AssistCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(UserId, "dot on", sent);
+            var message = CreateCommandMessage(UserId, "assist on", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            var setting = await rig.Database.DotUserSettings.FindAsync([UserId]);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
             Assert.IsTrue(setting!.Enabled);
         }
 
         [TestMethod]
-        public async Task DotCommand_On_Refused_For_Non_Allowed_User()
+        public async Task AssistCommand_On_Refused_For_Non_Allowed_User()
         {
             var rig = CreateRig();
-            var command = new DotCommand();
+            var command = new AssistCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(UserId, "dot on", sent);
+            var message = CreateCommandMessage(UserId, "assist on", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            Assert.IsFalse(await rig.Database.DotUserSettings.AnyAsync(r => r.DiscordId == UserId));
+            Assert.IsFalse(await rig.Database.AssistUserSettings.AnyAsync(r => r.DiscordId == UserId));
             Assert.IsTrue(sent.Any(s => s.Contains("do not have access")), "Non-allowed users get a refusal");
         }
 
         [TestMethod]
-        public async Task DotMemory_List_Shows_Memories()
+        public async Task AssistMemory_List_Shows_Memories()
         {
             var rig = CreateRig();
-            rig.Database.DotMemories.Add(new DatabaseContext.DotMemory
+            rig.Database.AssistMemories.Add(new DatabaseContext.AssistMemory
             {
                 DiscordId = UserId,
                 Key = "timezone",
@@ -437,7 +437,7 @@ namespace BotTests
             });
             await rig.Database.SaveChangesAsync();
 
-            var command = new DotMemoryCommand();
+            var command = new AssistMemoryCommand();
             var sent = new List<string>();
             var message = CreateCommandMessage(UserId, "dotmemory list", sent);
             var context = CreateContext(rig.Database);
@@ -448,10 +448,10 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task DotMemory_Forget_Removes_One_Key()
+        public async Task AssistMemory_Forget_Removes_One_Key()
         {
             var rig = CreateRig();
-            rig.Database.DotMemories.Add(new DatabaseContext.DotMemory
+            rig.Database.AssistMemories.Add(new DatabaseContext.AssistMemory
             {
                 DiscordId = UserId,
                 Key = "timezone",
@@ -460,14 +460,14 @@ namespace BotTests
             });
             await rig.Database.SaveChangesAsync();
 
-            var command = new DotMemoryCommand();
+            var command = new AssistMemoryCommand();
             var sent = new List<string>();
             var message = CreateCommandMessage(UserId, "dotmemory forget timezone", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            Assert.IsFalse(await rig.Database.DotMemories.AnyAsync(r => r.DiscordId == UserId && r.Key == "timezone"));
+            Assert.IsFalse(await rig.Database.AssistMemories.AnyAsync(r => r.DiscordId == UserId && r.Key == "timezone"));
         }
 
         [TestMethod]
@@ -475,14 +475,14 @@ namespace BotTests
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
-            rig.Database.DotMessages.Add(new DatabaseContext.DotMessage
+            rig.Database.AssistMessages.Add(new DatabaseContext.AssistMessage
             {
                 DiscordId = UserId,
                 TimestampUtc = DateTimeOffset.UtcNow,
                 Role = "user",
                 Content = "hello"
             });
-            rig.Database.DotMemories.Add(new DatabaseContext.DotMemory
+            rig.Database.AssistMemories.Add(new DatabaseContext.AssistMemory
             {
                 DiscordId = UserId,
                 Key = "k",
@@ -491,17 +491,17 @@ namespace BotTests
             });
             await rig.Database.SaveChangesAsync();
 
-            var command = new DotDeleteCommand();
+            var command = new AssistDeleteCommand();
             var sent = new List<string>();
             var message = CreateCommandMessage(UserId, "dotdelete confirm", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            Assert.IsFalse(await rig.Database.DotMessages.AnyAsync(r => r.DiscordId == UserId));
-            Assert.IsFalse(await rig.Database.DotMemories.AnyAsync(r => r.DiscordId == UserId));
-            Assert.IsFalse(await rig.Database.DotUserSettings.AnyAsync(r => r.DiscordId == UserId));
-            Assert.IsTrue(await rig.Database.DotAllowedUsers.AnyAsync(r => r.DiscordId == UserId), "Allow grant is retained");
+            Assert.IsFalse(await rig.Database.AssistMessages.AnyAsync(r => r.DiscordId == UserId));
+            Assert.IsFalse(await rig.Database.AssistMemories.AnyAsync(r => r.DiscordId == UserId));
+            Assert.IsFalse(await rig.Database.AssistUserSettings.AnyAsync(r => r.DiscordId == UserId));
+            Assert.IsTrue(await rig.Database.AssistAllowedUsers.AnyAsync(r => r.DiscordId == UserId), "Allow grant is retained");
         }
 
         [TestMethod]
@@ -510,14 +510,14 @@ namespace BotTests
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
 
-            var command = new DotDeleteCommand();
+            var command = new AssistDeleteCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(UserId, "dotdelete", sent);
+            var message = CreateCommandMessage(UserId, "assistdelete", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            Assert.IsTrue(await rig.Database.DotUserSettings.AnyAsync(r => r.DiscordId == UserId));
+            Assert.IsTrue(await rig.Database.AssistUserSettings.AnyAsync(r => r.DiscordId == UserId));
         }
 
         // --- Helpers ---
@@ -570,7 +570,7 @@ namespace BotTests
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
-            var setting = await rig.Database.DotUserSettings.FindAsync([UserId]);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
             setting!.ReadOnly = true;
             await rig.Database.SaveChangesAsync();
 
@@ -603,7 +603,7 @@ namespace BotTests
             await rig.Service.HandleMessageAsync(msg2.Object);
 
             // The first assistant reply should have been marked with negative feedback
-            var assistantMsg = await rig.Database.DotMessages
+            var assistantMsg = await rig.Database.AssistMessages
                 .Where(r => r.DiscordId == UserId && r.Role == "assistant")
                 .OrderBy(r => r.Id)
                 .FirstOrDefaultAsync();
@@ -617,14 +617,14 @@ namespace BotTests
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
 
-            var command = new DotCommand();
+            var command = new AssistCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(UserId, "dot crossguild on", sent);
+            var message = CreateCommandMessage(UserId, "assist crossguild on", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
 
-            var setting = await rig.Database.DotUserSettings.FindAsync([UserId]);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
             Assert.IsTrue(setting!.CrossGuildAware);
         }
     }

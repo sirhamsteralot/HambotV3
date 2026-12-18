@@ -43,17 +43,17 @@ namespace HambotV2.Connections
 
         DbSet<DatabaseContext.ReactionHighscore> ReactionHighscores { get; }
 
-        DbSet<DatabaseContext.DotAllowedUser> DotAllowedUsers { get; }
+        DbSet<DatabaseContext.AssistAllowedUser> AssistAllowedUsers { get; }
 
-        DbSet<DatabaseContext.DotUserSetting> DotUserSettings { get; }
+        DbSet<DatabaseContext.AssistUserSetting> AssistUserSettings { get; }
 
-        DbSet<DatabaseContext.DotMessage> DotMessages { get; }
+        DbSet<DatabaseContext.AssistMessage> AssistMessages { get; }
 
-        DbSet<DatabaseContext.DotMemory> DotMemories { get; }
+        DbSet<DatabaseContext.AssistMemory> AssistMemories { get; }
 
-        DbSet<DatabaseContext.DotWatchTask> DotWatchTasks { get; }
+        DbSet<DatabaseContext.AssistWatchTask> AssistWatchTasks { get; }
 
-        DbSet<DatabaseContext.DotConnector> DotConnectors { get; }
+        DbSet<DatabaseContext.AssistConnector> AssistConnectors { get; }
 
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     }
