@@ -11,7 +11,6 @@ namespace HambotV2.Llm
         public const int DefaultSummarizationIntervalMinutes = 360;
         public const int DefaultDigestHourUtc = 8;
         public const int DefaultWatchCheckIntervalMinutes = 60;
-        public const long DefaultMaxAttachmentBytes = 8L * 1024 * 1024;
         public const long DefaultMaxWatchPageBytes = 1L * 1024 * 1024;
         public const int DefaultMessageRetention = 500;
 
@@ -30,10 +29,7 @@ namespace HambotV2.Llm
         /// <summary>Default re-check interval for web-monitoring watch tasks, in minutes.</summary>
         public int WatchCheckIntervalMinutes { get; init; } = DefaultWatchCheckIntervalMinutes;
 
-        /// <summary>Max bytes downloaded per DM attachment.</summary>
-        public long MaxAttachmentBytes { get; init; } = DefaultMaxAttachmentBytes;
-
-        /// <summary>Max bytes downloaded per watched page (a dedicated cap, separate from attachments).</summary>
+        /// <summary>Max bytes downloaded per watched page.</summary>
         public long MaxWatchPageBytes { get; init; } = DefaultMaxWatchPageBytes;
 
         /// <summary>How many AssistMessage rows per user are retained; older rows are trimmed by the periodic job.</summary>
@@ -48,7 +44,6 @@ namespace HambotV2.Llm
                 SummarizationIntervalMinutes = Int(configuration, "Llm:Assist:SummarizationIntervalMinutes", DefaultSummarizationIntervalMinutes, minimum: 1),
                 DigestHourUtc = Int(configuration, "Llm:Assist:DigestHourUtc", DefaultDigestHourUtc, minimum: 0, maximum: 23),
                 WatchCheckIntervalMinutes = Int(configuration, "Llm:Assist:WatchCheckIntervalMinutes", DefaultWatchCheckIntervalMinutes, minimum: 1),
-                MaxAttachmentBytes = Long(configuration, "Llm:Assist:MaxAttachmentBytes", DefaultMaxAttachmentBytes, minimum: 1),
                 MaxWatchPageBytes = Long(configuration, "Llm:Assist:MaxWatchPageBytes", DefaultMaxWatchPageBytes, minimum: 1),
                 MessageRetention = Int(configuration, "Llm:Assist:MessageRetention", DefaultMessageRetention, minimum: 20)
             };

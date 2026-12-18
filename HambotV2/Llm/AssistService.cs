@@ -289,7 +289,8 @@ namespace HambotV2.Llm
         /// <summary>One assist run: persist the user message, assemble context + memories, call the gate, execute any command invocations, persist and send the reply.</summary>
         private async Task RunAssistAsync(IDatabaseContext database, ulong userId, DatabaseContext.AssistUserSetting userSetting, IMessage message, DateTimeOffset now, CancellationToken cancellationToken)
         {
-            // Describe attachments for the conversation record (downloaded content is discussed, not stored raw).
+            // Describe attachments for the conversation record (FR-239): filename/type/size only —
+            // attachment content is not downloaded or read.
             string content = await DescribeMessageAsync(message, cancellationToken);
 
             // Persist the user's message as part of the conversation thread.

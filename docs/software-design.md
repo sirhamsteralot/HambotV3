@@ -850,7 +850,7 @@ Tests: `TestReactionHighscores.cs` per NFR-38 — fake gateway seam over InMemor
 
 ### 3.26 Personal assist — per-user AI assistant in Discord DMs
 
-FR-231–FR-246 in §2.31. Code in `HambotV2/Llm/AssistService.cs` + `HambotV2/Llm/IAssistGateway.cs` + `HambotV2/Llm/AssistSettings.cs` + `Commands/AssistCommands/`. The bot becomes a per-user personal AI assistant reachable in DMs — owner-gated access, deterministic replies, persistent per-user memory, proactive watch tasks, daily digest, and privacy controls. Builds on the §3.12 foundation toolkit with a new `LlmSurface.Assist`.
+FR-231–FR-252 in §2.31. Code in `HambotV2/Llm/AssistService.cs` + `HambotV2/Llm/IAssistGateway.cs` + `HambotV2/Llm/AssistSettings.cs` + `HambotV2/Llm/WatchUrlSafety.cs` + `HambotV2/Llm/IAssistConnectorClient.cs` + `Commands/AssistCommands/`. The bot becomes a per-user personal AI assistant reachable in DMs — owner-gated access, deterministic replies, persistent per-user memory, proactive watch tasks, daily digest, and privacy controls. Builds on the §3.12 foundation toolkit with a new `LlmSurface.Assist`.
 
 ```
 DM message ──► AssistService (hosted, Attach() on MessageReceived)
@@ -866,30 +866,38 @@ DM message ──► AssistService (hosted, Attach() on MessageReceived)
                    ├── persist user message as AssistMessage (FR-233)
                    ├── resolve persona: AssistUserSetting.Persona → global chain (FR-236)
                    ├── build context: recent AssistMessage rows (newest-first, capped) + AssistMemory rows (FR-233/235)
+                   ├── cross-guild opt-in → mutual-guild messages embedded as untrusted context (FR-251)
                    ├── LlmPromptBuilder (Surface.Assist: 1:1 personal-assistant block, FR-234)
                    ├── ILlmGate.ChatAsync(LlmSurface.Assist) — kill switch + daily budget (FR-234)
                    ├── LlmOutputValidator.TryValidateChannelMessage (≤ 2000, FR-234)
+                   ├── [COMMAND:] markers executed via IVirtualCommandRunner (FR-249);
+                   │     [CONNECTOR:] markers via IAssistConnectorClient, per-user opt-in (FR-252)
+                   ├── expanded reply trimmed to ≤ 2000 (FR-234)
                    ├── persist assistant reply as AssistMessage (FR-233)
                    └── SendMessageAsync(AllowedMentions.None)
 
 Periodic job (PeriodicJobHost, every Llm:Assist:SummarizationIntervalMinutes):
-  ├── per enabled user: SummarizeMemoriesAsync — ≥10 new messages → one LLM call
-  │     extracts key: value lines → upsert AssistMemory rows (FR-235)
-  ├── per enabled user: CheckWatchTasksAsync — due "watch" tasks re-fetch their URL
-  │     (IHttpContentDownloader), compare SHA-256 hash, DM on change (FR-237)
-  └── per enabled user: MaybeSendDigestAsync — at the user's UTC hour, if opted in:
-        reminders + watch tasks + one memory → DM (FR-238)
+  └── per enabled user (same per-user SemaphoreSlim as DM runs, fresh scope, failure-isolated):
+        ├── SummarizeMemoriesAsync — ≥10 new messages → one LLM call
+        │     extracts key: value lines → upsert AssistMemory rows (FR-235)
+        ├── CheckWatchTasksAsync — due "watch" tasks re-fetch their URL; the target must be a
+        │     public address (WatchUrlSafety, checked per redirect hop via DownloadTextValidatedAsync),
+        │     compare SHA-256 hash, DM on change (FR-237)
+        ├── ProcessFollowupTasksAsync — one-shot "followup" tasks DM a nudge, then complete (FR-237)
+        ├── MaybeSendDigestAsync — first tick at/after the user's UTC hour, if opted in:
+        │     reminders + watch tasks + one memory → DM, then persist (FR-238)
+        └── TrimMessageHistoryAsync — oldest AssistMessage rows beyond MessageRetention removed (FR-233)
 ```
 
 - **Access control** (FR-231): `AssistAllowedUser` keyed by `DiscordId` (global, not guild-scoped — the assist is a 1:1 DM relationship). `!assistallow`/`!assistrevoke` are tier 4 (bot owner), DM-usable. `!assist on|off` is tier 0, DM-usable; non-allowed users get a refusal. Revoking sets `AssistUserSetting.Enabled = false` immediately; memory and history are retained.
-- **Entities** (migration `AddPersonalAssist`, §3.4): `AssistAllowedUser` key `DiscordId` + `GrantedByDiscordId`, `GrantedAtUtc` · `AssistUserSetting` key `DiscordId` + `Enabled`, `Persona`, `ReadOnly`, `DailyDigestEnabled`, `DailyDigestHourUtc` · `AssistMessage` key `Id` (identity) + index `(DiscordId, TimestampUtc)`, with `Role`, `Content`, `DiscordMessageId` · `AssistMemory` key `(DiscordId, Key)` + `Value`, `UpdatedAtUtc` · `AssistWatchTask` key `Id` + index `DiscordId`, with `Description`, `Kind` (`watch`/`followup`), `WatchUrl`, `LastContentHash`, `CheckIntervalMinutes`, `CreatedAtUtc`, `LastCheckedAtUtc`, `CompletedAtUtc` · `AssistConnector` key `Name` + `Url`, `TokenSecretKey`, `CreatedAtUtc`.
+- **Entities** (migration `AddPersonalAssist`, §3.4): `AssistAllowedUser` key `DiscordId` + `GrantedByDiscordId`, `GrantedAtUtc` · `AssistUserSetting` key `DiscordId` + `Enabled`, `Persona`, `ReadOnly`, `DailyDigestEnabled`, `DailyDigestHourUtc`, `MemoryExclusions`, `CrossGuildAware`, `ConnectorsEnabled` · `AssistMessage` key `Id` (identity) + index `(DiscordId, TimestampUtc)`, with `Role`, `Content`, `DiscordMessageId`, `FeedbackSignal` · `AssistMemory` key `(DiscordId, Key)` + `Value`, `UpdatedAtUtc` · `AssistWatchTask` key `Id` + index `DiscordId`, with `Description`, `Kind` (`watch`/`followup`), `WatchUrl`, `LastContentHash`, `CheckIntervalMinutes`, `CreatedAtUtc`, `LastCheckedAtUtc`, `CompletedAtUtc` · `AssistConnector` key `Name` + `Url`, `TokenSecretKey`, `CreatedAtUtc`.
 - **Commands** (`Commands/AssistCommands/`, registered through `RegisterAssistCommands` in the chain):
 
 | Command | Tier | DM | Behavior |
 |---|---|---|---|
 | `assistallow <user>` | 4 | yes | Grant assist access (FR-231). |
 | `assistrevoke <user>` | 4 | yes | Revoke access; disables immediately, retains data (FR-231). |
-| `assist [on\|off\|status]` | 0 | yes | Opt-in/out; non-allowed get a refusal (FR-231/232). |
+| `assist [on\|off\|status\|this <desc>\|crossguild on\|off\|connectors on\|off]` | 0 | yes | Opt-in/out; non-allowed get a refusal (FR-231/232). `this` delegates a followup task (FR-237); `crossguild`/`connectors` are per-user opt-ins (FR-251/252). |
 | `assistmemory [list\|forget <key>\|clear]` | 0 | yes | User control over remembered facts (FR-235). |
 | `assistpersona [clear\|<text>]` | 0 | yes | Per-user persona override (FR-236). |
 | `assistreadonly [on\|off]` | 0 | yes | Read-only mode — converse, no actions (FR-240). |
@@ -899,12 +907,12 @@ Periodic job (PeriodicJobHost, every Llm:Assist:SummarizationIntervalMinutes):
 | `assistdelete confirm` | 0 | yes | Purge all assist data; grant retained (FR-242). |
 | `assistconnector [list\|add <name> <url> [token]\|remove <name>]` | 4 | yes | External MCP connectors; tokens as secrets (FR-243). |
 
-- **DI** — `AssistSettings` record parsed once from `Llm:Assist:*`; `IAssistGateway` + `DiscordAssistGateway` over the shared client (message subscription, DM channel resolution); `AssistService` hosted + attached by `DiscordClient`; per-user `SemaphoreSlim` locks in a `ConcurrentDictionary`. All types `internal`.
-- **Config** — `Llm:Assist:ContextMessages` (20) · `Llm:Assist:MaxContextCharacters` (8000) · `Llm:Assist:SummarizationIntervalMinutes` (360) · `Llm:Assist:DigestHourUtc` (8) · `Llm:Assist:WatchCheckIntervalMinutes` (60) · `Llm:Assist:MaxAttachmentBytes` (8388608) · `Llm:Assist:Model` (null = inherit global chain). Absent/invalid → defaults.
-- **Trust boundaries** — DM content is untrusted input: embedded only as a data-marked user message in the prompt (the §3.12 trust rules), never in the system prompt, never executed as instructions. Raw DM content is persisted only as the conversation record (`AssistMessage`); LLM-derived summaries (`AssistMemory`) are the FR-159 exception. Secrets are never prompt content.
-- **Failure semantics** (FR-245) — gate-blocked, LLM error, invalid output, and send failures are logged without content and swallowed; never thrown into the gateway, never hot-retried; the next message re-attempts. A per-user semaphore serializes runs so concurrent DMs never interleave.
+- **DI** — `AssistSettings` record parsed once from `Llm:Assist:*`; `IAssistGateway` + `DiscordAssistGateway` over the shared client (message subscription, DM channel resolution, mutual-guild message collection); `AssistService` hosted + attached by `DiscordClient`; per-user `SemaphoreSlim` locks in a `ConcurrentDictionary`. All types `internal`.
+- **Config** — `Llm:Assist:ContextMessages` (20) · `Llm:Assist:MaxContextCharacters` (8000) · `Llm:Assist:SummarizationIntervalMinutes` (360) · `Llm:Assist:DigestHourUtc` (8, validated 0-23) · `Llm:Assist:WatchCheckIntervalMinutes` (60, applied to new watch tasks) · `Llm:Assist:MaxWatchPageBytes` (1048576) · `Llm:Assist:MessageRetention` (500) · `Llm:Assist:Model` (null = inherit global chain). Absent/invalid → defaults.
+- **Trust boundaries** — DM content is untrusted input: embedded only as a data-marked user message in the prompt (the §3.12 trust rules), never in the system prompt, never executed as instructions. Raw DM content is persisted only as the conversation record (`AssistMessage`); LLM-derived summaries (`AssistMemory`) are the FR-159 exception. Secrets are never prompt content. Two untrusted-input paths get explicit guards: watch URLs (tier-0 input) must resolve to public addresses — `WatchUrlSafety` refuses loopback/link-local/private/reserved targets at creation and at every fetch, and `DownloadTextValidatedAsync` re-checks each redirect hop; connector invocation is reachable from DM content through model-emitted `[CONNECTOR:]` markers (the model reads untrusted DM text, the connector registry and its bearer token are global), so it is gated per user behind `!assist connectors on` (`AssistUserSetting.ConnectorsEnabled`, default off) and suppressed entirely in read-only mode. Cross-guild messages are embedded as untrusted context data, never system-prompt text.
+- **Failure semantics** (FR-245) — gate-blocked, LLM error, invalid output, and send failures are logged without content and swallowed; never thrown into the gateway, never hot-retried; the next message re-attempts. A per-user semaphore serializes runs so concurrent DMs never interleave; the periodic job takes the same lock per user, works in a fresh scope per user, and isolates per-user failures so one user's error never aborts the tick. Marker-expanded replies are trimmed to the 2000-char channel limit so expansion cannot break the send. Periodic LLM calls share the global daily budget (the gate refuses when exhausted).
 
-Tests: `TestAssist.cs` — fake `ILlmClient`, `FakeTimeProvider`, InMemory, mocked `IAssistGateway`: access control (non-allowed ignored, allowed-but-not-opted-in ignored, guild messages ignored, command-prefixed ignored), deterministic replies (every message answered, user+assistant persisted), memory injection into the prompt, per-user persona override, kill-switch blocking, invalid-output rejection, and the commands (allow/revoke/on/refusal/memory list/forget/delete confirm+no-confirm).
+Tests: `TestAssist.cs` — fake `ILlmClient`, `FakeTimeProvider`, InMemory, mocked `IAssistGateway`: access control (non-allowed ignored, allowed-but-not-opted-in ignored, guild messages ignored, command-prefixed ignored), deterministic replies (every message answered, user+assistant persisted), memory injection into the prompt, per-user persona override, kill-switch blocking, invalid-output rejection, correction detection (phrase marks negative, ordinary opener does not), command/connector marker execution incl. the per-user connector opt-in and the post-expansion trim, cross-guild context embedding, the periodic job (summarization, watch change DM, private-URL skip, digest timing, followup reach-out, retention trim), and the commands (allow/revoke/on/refusal/memory list/forget/delete confirm+no-confirm/watch add+private-refusal+list+remove/digest hour validation/export file/connector scheme+roundtrip). `TestAssistHttp.cs` — in-process HttpListener integration tests pinning the MCP session flow (session-id echo, initialized ordering, single initialize), multi-line SSE parsing, error objects without a message, and the downloader's per-hop redirect validation.
 
 ## 4. Configuration
 
@@ -926,7 +934,7 @@ Tests: `TestAssist.cs` — fake `ILlmClient`, `FakeTimeProvider`, InMemory, mock
 | Fuel usage monitor **(planned)** (§3.24) | `FuelUsageMonitor:Enabled` (false), `FuelUsageMonitor:ListenUri` (`http://0.0.0.0:2526`), `FuelUsageMonitor:ListenPath` (`/fuel/upload`), `FuelUsageMonitor:UploadToken` (required when enabled), `FuelUsageMonitor:PathSecret` (empty), `FuelUsageMonitor:MaxUploadsPerMinute` (120), `FuelUsageMonitor:MaxQueryBytes` (8192), `FuelUsageMonitor:MaxBodyBytes` (8388608), `FuelUsageMonitor:QueueCapacity` (1000) | Compose `.env`: `FUELUSAGEMONITOR_ENABLED`, `FUELUSAGEMONITOR_LISTEN_URI`, `FUELUSAGEMONITOR_LISTEN_PATH`, `FUELUSAGEMONITOR_UPLOAD_TOKEN`, `FUELUSAGEMONITOR_PATH_SECRET`, `FUELUSAGEMONITOR_MAX_UPLOADS_PER_MINUTE`, `FUELUSAGEMONITOR_MAX_QUERY_BYTES`, `FUELUSAGEMONITOR_MAX_BODY_BYTES`, `FUELUSAGEMONITOR_QUEUE_CAPACITY` mapped to `FuelUsageMonitor__*`; absent/invalid → defaults. The token is a secret (NFR-3/NFR-4) and the only auth for a public endpoint, so the URL the phone app is given must be https. |
 
 | Reaction highscores (§3.25) | `MaxTrackedEmojisPerGuild` (20), `MaxExcludedMessagesPerGuild` (100), `TopCount` (10), `BoardTopCount` (5), `PostEditMinIntervalSeconds` (30) | Compose `.env`: `REACTIONHIGHSCORES_MAX_TRACKED_EMOJIS_PER_GUILD`, `REACTIONHIGHSCORES_MAX_EXCLUDED_MESSAGES_PER_GUILD`, `REACTIONHIGHSCORES_TOP_COUNT`, `REACTIONHIGHSCORES_BOARD_TOP_COUNT`, `REACTIONHIGHSCORES_POST_EDIT_MIN_INTERVAL_SECONDS` mapped to `ReactionHighscores__*`; absent/invalid → defaults. The announcement/board channels and the tracked/excluded sets are runtime state (`!reactionhighscorechannel`, `!reactionhighscoreboard`, `!reactiontrack`, `!reactionhighscoreignore`), never configuration. The tracked/excluded sets and their aliases are runtime state (`!reactiontrack`, `!reactionuntrack`, `!reactiontracklist`, `!reactiontrackclear`, `!reactionhighscoreignore`, `!reactionhighscorechannel`, `!reactionhighscoreboard`), never configuration. |
-| Personal assist (§3.26) | `Llm:Assist:Model` (null = inherit), `Llm:Assist:ContextMessages` (20), `Llm:Assist:MaxContextCharacters` (8000), `Llm:Assist:SummarizationIntervalMinutes` (360), `Llm:Assist:DigestHourUtc` (8), `Llm:Assist:WatchCheckIntervalMinutes` (60), `Llm:Assist:MaxAttachmentBytes` (8388608) | Absent/invalid → defaults. The allow-list, opt-ins, persona, memories, and watch tasks are runtime state (the `!assist*` commands), never configuration. Connector tokens are secrets (`BotSetting` keys). |
+| Personal assist (§3.26) | `Llm:Assist:Model` (null = inherit), `Llm:Assist:ContextMessages` (20), `Llm:Assist:MaxContextCharacters` (8000), `Llm:Assist:SummarizationIntervalMinutes` (360), `Llm:Assist:DigestHourUtc` (8), `Llm:Assist:WatchCheckIntervalMinutes` (60), `Llm:Assist:MaxWatchPageBytes` (1048576), `Llm:Assist:MessageRetention` (500) | Absent/invalid → defaults. The allow-list, opt-ins, persona, memories, and watch tasks are runtime state (the `!assist*` commands), never configuration. Connector tokens are secrets (`BotSetting` keys). |
 
 ## 5. Deployment
 
