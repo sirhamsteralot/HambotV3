@@ -7,13 +7,15 @@ namespace HambotV2.Commands.DotCommands
     /// <summary>
     /// The personal dot opt-in (FR-232): <c>!dot on</c> enables the dot in the invoker's DMs,
     /// <c>!dot off</c> disables it, no args shows the status. Only allowed users (FR-231) can
-    /// opt in; non-allowed users get a refusal. Tier 0, DM-usable.
+    /// opt in; non-allowed users get a refusal. <c>!dot this &lt;description&gt;</c> (guild or DM)
+    /// delegates a task to the dot — when used as a reply, the replied-to message content is
+    /// included. Tier 0, DM-usable.
     /// </summary>
     internal sealed class DotCommand : ICommand
     {
         public string Name => "dot";
-        public string Description => "Shows or sets your personal dot opt-in (DM)";
-        public string Usage => "dot [on|off|status]";
+        public string Description => "Shows or sets your personal dot opt-in, or delegates a task to it";
+        public string Usage => "dot [on|off|status|this <description>]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 
@@ -37,6 +39,44 @@ namespace HambotV2.Commands.DotCommands
                 await message.Channel.SendMessageAsync(setting?.Enabled == true
                     ? "Your personal dot is ON — every message in this DM is a conversation with your dot."
                     : "Your personal dot is OFF — send !dot on to enable it.");
+                return;
+            }
+
+            if (action == "this")
+            {
+                if (!allowed)
+                {
+                    await message.Channel.SendMessageAsync("You do not have access to a personal dot. Ask the bot owner for access (!dotallow).");
+                    return;
+                }
+
+                string? description = arguments.GetJoined(1);
+                // If this is a reply, include the replied-to message content.
+                if (message is IUserMessage userMessage && userMessage.ReferencedMessage is not null)
+                {
+                    string referenced = userMessage.ReferencedMessage.Content;
+                    description = string.IsNullOrWhiteSpace(description)
+                        ? $"Follow up on: {referenced}"
+                        : $"{description} (re: {referenced})";
+                }
+
+                if (string.IsNullOrWhiteSpace(description))
+                {
+                    await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
+                    return;
+                }
+
+                var task = new DatabaseContext.DotWatchTask
+                {
+                    DiscordId = userId,
+                    Description = description.Length > 500 ? description[..500] : description,
+                    Kind = "followup",
+                    CreatedAtUtc = DateTimeOffset.UtcNow
+                };
+                context.DbContext.DotWatchTasks.Add(task);
+                await context.DbContext.SaveChangesAsync();
+
+                await message.Channel.SendMessageAsync($"Task #{task.Id} delegated to your dot: {task.Description}");
                 return;
             }
 
