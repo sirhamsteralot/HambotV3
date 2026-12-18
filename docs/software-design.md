@@ -841,6 +841,64 @@ guild message ──ReactionAdded / ReactionRemoved──► ReactionHighscoreSe
 
 Tests: `TestReactionHighscores.cs` per NFR-38 — fake gateway seam over InMemory + `FakeTimeProvider`: intake gating (untracked emoji, bot reactors, the author's own reaction (FR-229), excluded messages, cache-miss fetch failure; bot-authored messages score like any other), per-event reconcile against the current reactor list (missed/offline reactions self-heal; the current total becomes the peak when it exceeds it) incl. distinct-reactor counting and alias grouping (FR-230), peak semantics (removals never lower it), the trigger boundaries (inaugural post, new leader gets its own single post, peak tie keeps the incumbent, same-message new peak edits in place — deferred past `PostEditMinInterval` and coalesced — never reposts, removal never posts/edits, channel off → no post), the track/untrack/list/clear commands incl. grouping, caps/validation/DM declines/tiers, exclusion suppress and restore, on-demand and permanent board rendering ranked by peak, the permanent post lifecycle (created once on channel set, edited in place, identical content skipped, re-created once when deleted on the next event, untouched while off), config defaults, and no-content logging.
 
+### 3.26 Personal dot — per-user AI assistant in Discord DMs
+
+FR-231–FR-246 in §2.31. Code in `HambotV2/Llm/DotService.cs` + `HambotV2/Llm/IDotGateway.cs` + `HambotV2/Llm/DotSettings.cs` + `Commands/DotCommands/`. The bot becomes a per-user personal AI assistant reachable in DMs — owner-gated access, deterministic replies, persistent per-user memory, proactive watch tasks, daily digest, and privacy controls. Builds on the §3.12 foundation toolkit with a new `LlmSurface.Dot`.
+
+```
+DM message ──► DotService (hosted, Attach() on MessageReceived)
+                   │
+                   ├── not a DM channel → ignore (guild messages are §3.21 territory)
+                   ├── bot/webhook author → ignore
+                   ├── not in DotAllowedUser → ignore (FR-231)
+                   ├── DotUserSetting.Enabled != true → ignore (FR-231)
+                   ├── starts with command identifier → ignore (pipeline's, FR-232)
+                   │
+                   ▼ per-user SemaphoreSlim (serialization, FR-245)
+                   │
+                   ├── persist user message as DotMessage (FR-233)
+                   ├── resolve persona: DotUserSetting.Persona → global chain (FR-236)
+                   ├── build context: recent DotMessage rows (newest-first, capped) + DotMemory rows (FR-233/235)
+                   ├── LlmPromptBuilder (Surface.Dot: 1:1 personal-assistant block, FR-234)
+                   ├── ILlmGate.ChatAsync(LlmSurface.Dot) — kill switch + daily budget (FR-234)
+                   ├── LlmOutputValidator.TryValidateChannelMessage (≤ 2000, FR-234)
+                   ├── persist assistant reply as DotMessage (FR-233)
+                   └── SendMessageAsync(AllowedMentions.None)
+
+Periodic job (PeriodicJobHost, every Llm:Dot:SummarizationIntervalMinutes):
+  ├── per enabled user: SummarizeMemoriesAsync — ≥10 new messages → one LLM call
+  │     extracts key: value lines → upsert DotMemory rows (FR-235)
+  ├── per enabled user: CheckWatchTasksAsync — due "watch" tasks re-fetch their URL
+  │     (IHttpContentDownloader), compare SHA-256 hash, DM on change (FR-237)
+  └── per enabled user: MaybeSendDigestAsync — at the user's UTC hour, if opted in:
+        reminders + watch tasks + one memory → DM (FR-238)
+```
+
+- **Access control** (FR-231): `DotAllowedUser` keyed by `DiscordId` (global, not guild-scoped — the dot is a 1:1 DM relationship). `!dotallow`/`!dotrevoke` are tier 4 (bot owner), DM-usable. `!dot on|off` is tier 0, DM-usable; non-allowed users get a refusal. Revoking sets `DotUserSetting.Enabled = false` immediately; memory and history are retained.
+- **Entities** (migration `AddPersonalDot`, §3.4): `DotAllowedUser` key `DiscordId` + `GrantedByDiscordId`, `GrantedAtUtc` · `DotUserSetting` key `DiscordId` + `Enabled`, `Persona`, `ReadOnly`, `DailyDigestEnabled`, `DailyDigestHourUtc` · `DotMessage` key `Id` (identity) + index `(DiscordId, TimestampUtc)`, with `Role`, `Content`, `DiscordMessageId` · `DotMemory` key `(DiscordId, Key)` + `Value`, `UpdatedAtUtc` · `DotWatchTask` key `Id` + index `DiscordId`, with `Description`, `Kind` (`watch`/`followup`), `WatchUrl`, `LastContentHash`, `CheckIntervalMinutes`, `CreatedAtUtc`, `LastCheckedAtUtc`, `CompletedAtUtc` · `DotConnector` key `Name` + `Url`, `TokenSecretKey`, `CreatedAtUtc`.
+- **Commands** (`Commands/DotCommands/`, registered through `RegisterDotCommands` in the chain):
+
+| Command | Tier | DM | Behavior |
+|---|---|---|---|
+| `dotallow <user>` | 4 | yes | Grant dot access (FR-231). |
+| `dotrevoke <user>` | 4 | yes | Revoke access; disables immediately, retains data (FR-231). |
+| `dot [on\|off\|status]` | 0 | yes | Opt-in/out; non-allowed get a refusal (FR-231/232). |
+| `dotmemory [list\|forget <key>\|clear]` | 0 | yes | User control over remembered facts (FR-235). |
+| `dotpersona [clear\|<text>]` | 0 | yes | Per-user persona override (FR-236). |
+| `dotreadonly [on\|off]` | 0 | yes | Read-only mode — converse, no actions (FR-240). |
+| `dotdigest [on [hour]\|off]` | 0 | yes | Daily digest opt-in (FR-238). |
+| `dotwatch [list\|add <desc> [url]\|remove <id>]` | 0 | yes | Proactive watch tasks (FR-237). |
+| `dotexport` | 0 | yes | JSON export of all dot data (FR-241). |
+| `dotdelete confirm` | 0 | yes | Purge all dot data; grant retained (FR-242). |
+| `dotconnector [list\|add <name> <url> [token]\|remove <name>]` | 4 | yes | External MCP connectors; tokens as secrets (FR-243). |
+
+- **DI** — `DotSettings` record parsed once from `Llm:Dot:*`; `IDotGateway` + `DiscordDotGateway` over the shared client (message subscription, DM channel resolution); `DotService` hosted + attached by `DiscordClient`; per-user `SemaphoreSlim` locks in a `ConcurrentDictionary`. All types `internal`.
+- **Config** — `Llm:Dot:ContextMessages` (20) · `Llm:Dot:MaxContextCharacters` (8000) · `Llm:Dot:SummarizationIntervalMinutes` (360) · `Llm:Dot:DigestHourUtc` (8) · `Llm:Dot:WatchCheckIntervalMinutes` (60) · `Llm:Dot:MaxAttachmentBytes` (8388608) · `Llm:Dot:Model` (null = inherit global chain). Absent/invalid → defaults.
+- **Trust boundaries** — DM content is untrusted input: embedded only as a data-marked user message in the prompt (the §3.12 trust rules), never in the system prompt, never executed as instructions. Raw DM content is persisted only as the conversation record (`DotMessage`); LLM-derived summaries (`DotMemory`) are the FR-159 exception. Secrets are never prompt content.
+- **Failure semantics** (FR-245) — gate-blocked, LLM error, invalid output, and send failures are logged without content and swallowed; never thrown into the gateway, never hot-retried; the next message re-attempts. A per-user semaphore serializes runs so concurrent DMs never interleave.
+
+Tests: `TestDot.cs` — fake `ILlmClient`, `FakeTimeProvider`, InMemory, mocked `IDotGateway`: access control (non-allowed ignored, allowed-but-not-opted-in ignored, guild messages ignored, command-prefixed ignored), deterministic replies (every message answered, user+assistant persisted), memory injection into the prompt, per-user persona override, kill-switch blocking, invalid-output rejection, and the commands (allow/revoke/on/refusal/memory list/forget/delete confirm+no-confirm).
+
 ## 4. Configuration
 
 | Area | Keys (defaults) | Notes |
