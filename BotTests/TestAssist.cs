@@ -29,7 +29,7 @@ namespace BotTests
             public Exception? Failure { get; set; }
             public List<IReadOnlyList<LlmMessage>> Calls { get; } = new();
             public List<string> RequestedModels { get; } = new();
-            public string Reply { get; set; } = "a assist reply";
+            public string Reply { get; set; } = "an assist reply";
 
             public Task<LlmResponse> ChatAsync(IReadOnlyList<LlmMessage> messages, string model, CancellationToken cancellationToken = default)
             {
@@ -70,7 +70,7 @@ namespace BotTests
             var client = new FakeLlmClient();
             var tracker = new LlmUsageTracker(time);
             var llmSettings = new LlmSettings { ApiKey = "test-key", DailyRequestBudget = 500 };
-            var dotSettings = new AssistSettings();
+            var assistSettings = new AssistSettings();
 
             var services = new ServiceCollection();
             services.AddSingleton<IDatabaseContext>(database);
@@ -99,7 +99,7 @@ namespace BotTests
 
             var service = new AssistService(
                 llmSettings,
-                dotSettings,
+                assistSettings,
                 gate,
                 new LlmPromptBuilder(),
                 scopeFactory,
@@ -181,7 +181,7 @@ namespace BotTests
         // --- Access control ---
 
         [TestMethod]
-        public async Task Dot_Ignores_Dm_From_Non_Allowed_User()
+        public async Task Assist_Ignores_Dm_From_Non_Allowed_User()
         {
             var rig = CreateRig();
             var sent = new List<string>();
@@ -194,7 +194,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_Ignores_Dm_From_Allowed_But_Not_Opted_In_User()
+        public async Task Assist_Ignores_Dm_From_Allowed_But_Not_Opted_In_User()
         {
             var rig = CreateRig();
             rig.Database.AssistAllowedUsers.Add(new DatabaseContext.AssistAllowedUser
@@ -213,7 +213,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_Ignores_Guild_Messages()
+        public async Task Assist_Ignores_Guild_Messages()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -237,7 +237,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_Ignores_Command_Prefixed_Messages()
+        public async Task Assist_Ignores_Command_Prefixed_Messages()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -252,7 +252,7 @@ namespace BotTests
         // --- Conversation ---
 
         [TestMethod]
-        public async Task Dot_Responds_To_Every_Message_In_Opted_In_Dm()
+        public async Task Assist_Responds_To_Every_Message_In_Opted_In_Dm()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -263,11 +263,11 @@ namespace BotTests
 
             Assert.AreEqual(1, rig.Client.Calls.Count, "Deterministic: every message gets a reply");
             Assert.AreEqual(1, sent.Count);
-            Assert.AreEqual("a assist reply", sent[0]);
+            Assert.AreEqual("an assist reply", sent[0]);
         }
 
         [TestMethod]
-        public async Task Dot_Persists_User_And_Assistant_Messages()
+        public async Task Assist_Persists_User_And_Assistant_Messages()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -281,11 +281,11 @@ namespace BotTests
             Assert.AreEqual("user", rows[0].Role);
             Assert.AreEqual("remember this", rows[0].Content);
             Assert.AreEqual("assistant", rows[1].Role);
-            Assert.AreEqual("a assist reply", rows[1].Content);
+            Assert.AreEqual("an assist reply", rows[1].Content);
         }
 
         [TestMethod]
-        public async Task Dot_Includes_Memories_In_Prompt()
+        public async Task Assist_Includes_Memories_In_Prompt()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -308,7 +308,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_Uses_Per_User_Persona_Override()
+        public async Task Assist_Uses_Per_User_Persona_Override()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -325,7 +325,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_No_Reply_When_Gate_Blocked()
+        public async Task Assist_No_Reply_When_Gate_Blocked()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -339,7 +339,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_Invalid_Output_Not_Sent()
+        public async Task Assist_Invalid_Output_Not_Sent()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -360,7 +360,7 @@ namespace BotTests
             var rig = CreateRig();
             var command = new AssistAllowCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(BotOwnerId, $"dotallow <@{UserId}>", sent);
+            var message = CreateCommandMessage(BotOwnerId, $"assistallow <@{UserId}>", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
@@ -376,7 +376,7 @@ namespace BotTests
 
             var command = new AssistRevokeCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(BotOwnerId, $"dotrevoke <@{UserId}>", sent);
+            var message = CreateCommandMessage(BotOwnerId, $"assistrevoke <@{UserId}>", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
@@ -439,7 +439,7 @@ namespace BotTests
 
             var command = new AssistMemoryCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(UserId, "dotmemory list", sent);
+            var message = CreateCommandMessage(UserId, "assistmemory list", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
@@ -462,7 +462,7 @@ namespace BotTests
 
             var command = new AssistMemoryCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(UserId, "dotmemory forget timezone", sent);
+            var message = CreateCommandMessage(UserId, "assistmemory forget timezone", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
@@ -493,7 +493,7 @@ namespace BotTests
 
             var command = new AssistDeleteCommand();
             var sent = new List<string>();
-            var message = CreateCommandMessage(UserId, "dotdelete confirm", sent);
+            var message = CreateCommandMessage(UserId, "assistdelete confirm", sent);
             var context = CreateContext(rig.Database);
 
             await command.ExecuteCommand(message.Object, context);
@@ -549,7 +549,7 @@ namespace BotTests
         // --- Action capabilities & correction detection ---
 
         [TestMethod]
-        public async Task Dot_Executes_Command_Markers_When_Actions_Enabled()
+        public async Task Assist_Executes_Command_Markers_When_Actions_Enabled()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -566,7 +566,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_Does_Not_Execute_Commands_When_ReadOnly()
+        public async Task Assist_Does_Not_Execute_Commands_When_ReadOnly()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -587,7 +587,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_Correction_Phrase_Marks_Previous_Reply_Negative()
+        public async Task Assist_Correction_Phrase_Marks_Previous_Reply_Negative()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);
@@ -612,7 +612,7 @@ namespace BotTests
         }
 
         [TestMethod]
-        public async Task Dot_CrossGuild_Command_Toggles_Setting()
+        public async Task Assist_CrossGuild_Command_Toggles_Setting()
         {
             var rig = CreateRig();
             await AllowAndEnableAsync(rig.Database, UserId);

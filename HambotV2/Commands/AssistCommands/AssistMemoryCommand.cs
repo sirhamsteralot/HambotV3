@@ -14,7 +14,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistmemory";
         public string Description => "Lists, forgets, clears, or excludes topics from your assist's memory";
-        public string Usage => "dotmemory [list|forget <key>|clear|exclude <topic>|include <topic>]";
+        public string Usage => "assistmemory [list|forget <key>|clear|exclude <topic>|include <topic>]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 

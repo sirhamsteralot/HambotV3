@@ -11,7 +11,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistreadonly";
         public string Description => "Shows or sets your assist's read-only mode (converse but no actions)";
-        public string Usage => "dotreadonly [on|off]";
+        public string Usage => "assistreadonly [on|off]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 

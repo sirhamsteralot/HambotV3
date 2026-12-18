@@ -12,7 +12,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistdigest";
         public string Description => "Shows or sets your assist's daily digest opt-in";
-        public string Usage => "dotdigest [on [hour]|off]";
+        public string Usage => "assistdigest [on [hour]|off]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 

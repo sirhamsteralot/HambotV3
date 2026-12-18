@@ -13,7 +13,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistwatch";
         public string Description => "Manages your assist's watch tasks (proactive monitoring)";
-        public string Usage => "dotwatch [list|add <description> [url]|remove <id>]";
+        public string Usage => "assistwatch [list|add <description> [url]|remove <id>]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 

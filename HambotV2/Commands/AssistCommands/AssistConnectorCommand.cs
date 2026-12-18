@@ -15,7 +15,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistconnector";
         public string Description => "Manages external MCP connectors for the assist (bot owner only)";
-        public string Usage => "dotconnector [list|add <name> <url> [token]|remove <name>]";
+        public string Usage => "assistconnector [list|add <name> <url> [token]|remove <name>]";
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.Llm;
 

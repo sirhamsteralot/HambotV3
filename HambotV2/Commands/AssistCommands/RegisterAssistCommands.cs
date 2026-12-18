@@ -4,9 +4,9 @@ namespace HambotV2.Commands.AssistCommands
 {
     /// <summary>
     /// Registers the personal-assist commands (§3.26): the bot-owner access controls
-    /// (<c>dotallow</c>, <c>dotrevoke</c>, <c>dotconnector</c>) and the user-facing commands
-    /// (<c>assist</c>, <c>dotmemory</c>, <c>dotpersona</c>, <c>dotreadonly</c>, <c>dotdigest</c>,
-    /// <c>dotwatch</c>, <c>dotexport</c>, <c>dotdelete</c>). All are registered even without an
+    /// (<c>assistallow</c>, <c>assistrevoke</c>, <c>assistconnector</c>) and the user-facing commands
+    /// (<c>assist</c>, <c>assistmemory</c>, <c>assistpersona</c>, <c>assistreadonly</c>, <c>assistdigest</c>,
+    /// <c>assistwatch</c>, <c>assistexport</c>, <c>assistdelete</c>). All are registered even without an
     /// <c>Llm:ApiKey</c>: the gate-dependent ones then report inactive.
     /// </summary>
     internal static class RegisterAssistCommands

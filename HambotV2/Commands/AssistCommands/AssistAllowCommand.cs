@@ -13,7 +13,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistallow";
         public string Description => "Grants a user access to a personal assist (bot owner only)";
-        public string Usage => "dotallow <user>";
+        public string Usage => "assistallow <user>";
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.Llm;
 

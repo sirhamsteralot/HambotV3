@@ -14,7 +14,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistpersona";
         public string Description => "Shows or sets your assist's personal persona";
-        public string Usage => "dotpersona [clear|<text>]";
+        public string Usage => "assistpersona [clear|<text>]";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 

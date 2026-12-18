@@ -51,7 +51,7 @@ Each task carries: **Problem** (what's missing today), **Steps** (ordered checkl
 
     **Acceptance criteria**: none yet — specifying this task is the first step once scheduled.
 
-- [ ] **Personal assist in Discord DMs (Phase D) — future (not yet specified)**
+- [x] **Personal assist in Discord DMs (Phase D) — future (not yet specified)**
 
     **Problem**: the bot is a server member, not a personal assistant. OpenAI's "dots" (proactive, always-on personal AI assistants with persistent memory, reachable via iMessage/RCS) show the direction: a per-user AI that remembers context between conversations, takes on ongoing responsibilities, and initiates contact. Hambot today explicitly excludes DMs from all LLM features (`ChatParticipationService`: "DMs are never read or answered"), has no persistent memory (Phase C is guild-scoped and unbuilt), no per-user persona, and no proactive behavior — DMs only respond to `!`-prefixed commands.
 

@@ -207,8 +207,8 @@ namespace HambotV2
             // DM thread (AssistMessage), LLM-derived memories (AssistMemory), attachment descriptions,
             // and periodic jobs (memory summarization, watch tasks, daily digest) on the shared
             // PeriodicJobHost. Inactive without an Llm:ApiKey.
-            var dotSettings = AssistSettings.FromConfiguration(builder.Configuration);
-            builder.Services.AddSingleton(dotSettings);
+            var assistSettings = AssistSettings.FromConfiguration(builder.Configuration);
+            builder.Services.AddSingleton(assistSettings);
             builder.Services.AddSingleton<IAssistGateway>(serviceProvider =>
                 new DiscordAssistGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
             builder.Services.AddSingleton<IAssistConnectorClient, HttpAssistConnectorClient>();

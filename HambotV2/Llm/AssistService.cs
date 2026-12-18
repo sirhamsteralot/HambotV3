@@ -36,7 +36,7 @@ namespace HambotV2.Llm
         };
 
         private readonly LlmSettings _llmSettings;
-        private readonly AssistSettings _dotSettings;
+        private readonly AssistSettings _assistSettings;
         private readonly ILlmGate _gate;
         private readonly LlmPromptBuilder _promptBuilder;
         private readonly IServiceScopeFactory _scopeFactory;
@@ -54,7 +54,7 @@ namespace HambotV2.Llm
 
         public AssistService(
             LlmSettings llmSettings,
-            AssistSettings dotSettings,
+            AssistSettings assistSettings,
             ILlmGate gate,
             LlmPromptBuilder promptBuilder,
             IServiceScopeFactory scopeFactory,
@@ -68,7 +68,7 @@ namespace HambotV2.Llm
             IMaintenanceMode? maintenanceMode = null)
         {
             _llmSettings = llmSettings;
-            _dotSettings = dotSettings;
+            _assistSettings = assistSettings;
             _gate = gate;
             _promptBuilder = promptBuilder;
             _scopeFactory = scopeFactory;
@@ -106,14 +106,14 @@ namespace HambotV2.Llm
                 return;
             }
 
-            _logger.LogInformation("Personal assist started (summarization every {Interval} minutes).", _dotSettings.SummarizationIntervalMinutes);
+            _logger.LogInformation("Personal assist started (summarization every {Interval} minutes).", _assistSettings.SummarizationIntervalMinutes);
             await CreateJobHost().RunAsync(stoppingToken);
         }
 
         /// <summary>The periodic jobs (memory summarization, watch tasks, daily digest) on the shared host.</summary>
         internal PeriodicJobHost CreateJobHost() => new(
             "personal-assist",
-            () => TimeSpan.FromMinutes(_dotSettings.SummarizationIntervalMinutes),
+            () => TimeSpan.FromMinutes(_assistSettings.SummarizationIntervalMinutes),
             RunPeriodicAsync,
             _timeProvider,
             _logger,
@@ -164,16 +164,16 @@ namespace HambotV2.Llm
             var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
 
             // Find the assist message row for this Discord message id — only assist replies in DMs have one.
-            var dotMessage = await database.AssistMessages
+            var assistMessage = await database.AssistMessages
                 .FirstOrDefaultAsync(row => row.DiscordMessageId == message.Id, cancellationToken);
-            if (dotMessage is null)
+            if (assistMessage is null)
                 return;
 
             // Only the DM owner's reactions count as feedback.
-            if (reaction.UserId != dotMessage.DiscordId)
+            if (reaction.UserId != assistMessage.DiscordId)
                 return;
 
-            dotMessage.FeedbackSignal = signal;
+            assistMessage.FeedbackSignal = signal;
             await database.SaveChangesAsync(cancellationToken);
         }
 
@@ -273,7 +273,7 @@ namespace HambotV2.Llm
                 // feedback, feeding the summarization job.
                 await DetectCorrectionAsync(database, userId, message.Content, cancellationToken);
 
-                await RunDotAsync(database, userId, userSetting, message, now, cancellationToken);
+                await RunAssistAsync(database, userId, userSetting, message, now, cancellationToken);
             }
             finally
             {
@@ -282,7 +282,7 @@ namespace HambotV2.Llm
         }
 
         /// <summary>One assist run: persist the user message, assemble context + memories, call the gate, execute any command invocations, persist and send the reply.</summary>
-        private async Task RunDotAsync(IDatabaseContext database, ulong userId, DatabaseContext.AssistUserSetting userSetting, IMessage message, DateTimeOffset now, CancellationToken cancellationToken)
+        private async Task RunAssistAsync(IDatabaseContext database, ulong userId, DatabaseContext.AssistUserSetting userSetting, IMessage message, DateTimeOffset now, CancellationToken cancellationToken)
         {
             // Describe attachments for the conversation record (downloaded content is discussed, not stored raw).
             string content = await DescribeMessageAsync(message, cancellationToken);
@@ -516,7 +516,7 @@ namespace HambotV2.Llm
             List<DatabaseContext.AssistMessage> recent = await database.AssistMessages
                 .Where(row => row.DiscordId == userId)
                 .OrderByDescending(row => row.TimestampUtc)
-                .Take(_dotSettings.ContextMessages)
+                .Take(_assistSettings.ContextMessages)
                 .ToListAsync(cancellationToken);
 
             var builder = new StringBuilder();
@@ -524,7 +524,7 @@ namespace HambotV2.Llm
             foreach (var row in recent.OrderBy(row => row.TimestampUtc))
             {
                 string line = $"{row.Role}: {row.Content}";
-                if (characters + line.Length > _dotSettings.MaxContextCharacters)
+                if (characters + line.Length > _assistSettings.MaxContextCharacters)
                     break;
                 builder.AppendLine(line);
                 characters += line.Length;
@@ -664,7 +664,7 @@ namespace HambotV2.Llm
 
                 try
                 {
-                    string content = await _downloader.DownloadTextAsync(task.WatchUrl, _dotSettings.MaxAttachmentBytes, cancellationToken);
+                    string content = await _downloader.DownloadTextAsync(task.WatchUrl, _assistSettings.MaxAttachmentBytes, cancellationToken);
                     string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(content)));
 
                     if (task.LastContentHash is not null && task.LastContentHash != hash)
@@ -693,7 +693,7 @@ namespace HambotV2.Llm
             if (setting?.DailyDigestEnabled != true)
                 return;
 
-            int hour = setting.DailyDigestHourUtc ?? _dotSettings.DigestHourUtc;
+            int hour = setting.DailyDigestHourUtc ?? _assistSettings.DigestHourUtc;
             if (now.Hour != hour)
                 return;
 

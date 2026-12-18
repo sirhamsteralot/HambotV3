@@ -12,7 +12,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistrevoke";
         public string Description => "Revokes a user's personal assist access (bot owner only)";
-        public string Usage => "dotrevoke <user>";
+        public string Usage => "assistrevoke <user>";
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.Llm;
 

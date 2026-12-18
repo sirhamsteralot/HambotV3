@@ -882,22 +882,22 @@ Periodic job (PeriodicJobHost, every Llm:Assist:SummarizationIntervalMinutes):
 ```
 
 - **Access control** (FR-231): `AssistAllowedUser` keyed by `DiscordId` (global, not guild-scoped — the assist is a 1:1 DM relationship). `!assistallow`/`!assistrevoke` are tier 4 (bot owner), DM-usable. `!assist on|off` is tier 0, DM-usable; non-allowed users get a refusal. Revoking sets `AssistUserSetting.Enabled = false` immediately; memory and history are retained.
-- **Entities** (migration `AddPersonalDot`, §3.4): `AssistAllowedUser` key `DiscordId` + `GrantedByDiscordId`, `GrantedAtUtc` · `AssistUserSetting` key `DiscordId` + `Enabled`, `Persona`, `ReadOnly`, `DailyDigestEnabled`, `DailyDigestHourUtc` · `AssistMessage` key `Id` (identity) + index `(DiscordId, TimestampUtc)`, with `Role`, `Content`, `DiscordMessageId` · `AssistMemory` key `(DiscordId, Key)` + `Value`, `UpdatedAtUtc` · `AssistWatchTask` key `Id` + index `DiscordId`, with `Description`, `Kind` (`watch`/`followup`), `WatchUrl`, `LastContentHash`, `CheckIntervalMinutes`, `CreatedAtUtc`, `LastCheckedAtUtc`, `CompletedAtUtc` · `AssistConnector` key `Name` + `Url`, `TokenSecretKey`, `CreatedAtUtc`.
+- **Entities** (migration `AddPersonalAssist`, §3.4): `AssistAllowedUser` key `DiscordId` + `GrantedByDiscordId`, `GrantedAtUtc` · `AssistUserSetting` key `DiscordId` + `Enabled`, `Persona`, `ReadOnly`, `DailyDigestEnabled`, `DailyDigestHourUtc` · `AssistMessage` key `Id` (identity) + index `(DiscordId, TimestampUtc)`, with `Role`, `Content`, `DiscordMessageId` · `AssistMemory` key `(DiscordId, Key)` + `Value`, `UpdatedAtUtc` · `AssistWatchTask` key `Id` + index `DiscordId`, with `Description`, `Kind` (`watch`/`followup`), `WatchUrl`, `LastContentHash`, `CheckIntervalMinutes`, `CreatedAtUtc`, `LastCheckedAtUtc`, `CompletedAtUtc` · `AssistConnector` key `Name` + `Url`, `TokenSecretKey`, `CreatedAtUtc`.
 - **Commands** (`Commands/AssistCommands/`, registered through `RegisterAssistCommands` in the chain):
 
 | Command | Tier | DM | Behavior |
 |---|---|---|---|
-| `dotallow <user>` | 4 | yes | Grant assist access (FR-231). |
-| `dotrevoke <user>` | 4 | yes | Revoke access; disables immediately, retains data (FR-231). |
+| `assistallow <user>` | 4 | yes | Grant assist access (FR-231). |
+| `assistrevoke <user>` | 4 | yes | Revoke access; disables immediately, retains data (FR-231). |
 | `assist [on\|off\|status]` | 0 | yes | Opt-in/out; non-allowed get a refusal (FR-231/232). |
-| `dotmemory [list\|forget <key>\|clear]` | 0 | yes | User control over remembered facts (FR-235). |
-| `dotpersona [clear\|<text>]` | 0 | yes | Per-user persona override (FR-236). |
-| `dotreadonly [on\|off]` | 0 | yes | Read-only mode — converse, no actions (FR-240). |
-| `dotdigest [on [hour]\|off]` | 0 | yes | Daily digest opt-in (FR-238). |
-| `dotwatch [list\|add <desc> [url]\|remove <id>]` | 0 | yes | Proactive watch tasks (FR-237). |
-| `dotexport` | 0 | yes | JSON export of all assist data (FR-241). |
-| `dotdelete confirm` | 0 | yes | Purge all assist data; grant retained (FR-242). |
-| `dotconnector [list\|add <name> <url> [token]\|remove <name>]` | 4 | yes | External MCP connectors; tokens as secrets (FR-243). |
+| `assistmemory [list\|forget <key>\|clear]` | 0 | yes | User control over remembered facts (FR-235). |
+| `assistpersona [clear\|<text>]` | 0 | yes | Per-user persona override (FR-236). |
+| `assistreadonly [on\|off]` | 0 | yes | Read-only mode — converse, no actions (FR-240). |
+| `assistdigest [on [hour]\|off]` | 0 | yes | Daily digest opt-in (FR-238). |
+| `assistwatch [list\|add <desc> [url]\|remove <id>]` | 0 | yes | Proactive watch tasks (FR-237). |
+| `assistexport` | 0 | yes | JSON export of all assist data (FR-241). |
+| `assistdelete confirm` | 0 | yes | Purge all assist data; grant retained (FR-242). |
+| `assistconnector [list\|add <name> <url> [token]\|remove <name>]` | 4 | yes | External MCP connectors; tokens as secrets (FR-243). |
 
 - **DI** — `AssistSettings` record parsed once from `Llm:Assist:*`; `IAssistGateway` + `DiscordAssistGateway` over the shared client (message subscription, DM channel resolution); `AssistService` hosted + attached by `DiscordClient`; per-user `SemaphoreSlim` locks in a `ConcurrentDictionary`. All types `internal`.
 - **Config** — `Llm:Assist:ContextMessages` (20) · `Llm:Assist:MaxContextCharacters` (8000) · `Llm:Assist:SummarizationIntervalMinutes` (360) · `Llm:Assist:DigestHourUtc` (8) · `Llm:Assist:WatchCheckIntervalMinutes` (60) · `Llm:Assist:MaxAttachmentBytes` (8388608) · `Llm:Assist:Model` (null = inherit global chain). Absent/invalid → defaults.

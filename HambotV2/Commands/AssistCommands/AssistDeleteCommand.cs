@@ -13,7 +13,7 @@ namespace HambotV2.Commands.AssistCommands
     {
         public string Name => "assistdelete";
         public string Description => "Permanently deletes all your assist data (requires confirmation)";
-        public string Usage => "dotdelete confirm";
+        public string Usage => "assistdelete confirm";
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Llm;
 
@@ -26,7 +26,7 @@ namespace HambotV2.Commands.AssistCommands
             {
                 await message.Channel.SendMessageAsync(
                     "This permanently deletes all your assist data (conversation history, memories, watch tasks, settings). " +
-                    $"To confirm, send: {context.CommandIdentifier}dotdelete confirm");
+                    $"To confirm, send: {context.CommandIdentifier}assistdelete confirm");
                 return;
             }
 
