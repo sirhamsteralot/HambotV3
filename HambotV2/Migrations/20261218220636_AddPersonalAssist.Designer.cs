@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace HambotV2.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20261218213132_AddPersonalAssist")]
+    [Migration("20261218220636_AddPersonalAssist")]
     partial class AddPersonalAssist
     {
         /// <inheritdoc />
@@ -126,6 +126,9 @@ namespace HambotV2.Migrations
                     b.Property<decimal>("DiscordId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("numeric(20,0)");
+
+                    b.Property<bool>("ConnectorsEnabled")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("CrossGuildAware")
                         .HasColumnType("boolean");

@@ -459,6 +459,9 @@ namespace HambotV2.Connections
 
             /// <summary>Opt-in: the assist may read the user's recent messages in mutual guilds for context (FR-251).</summary>
             public bool CrossGuildAware { get; set; }
+
+            /// <summary>Opt-in: the assist may invoke tools on registered MCP connectors for this user (FR-252). Default off — connector invocation is reachable from untrusted DM content via model-emitted markers, so it is gated per user.</summary>
+            public bool ConnectorsEnabled { get; set; }
         }
 
         /// <summary>

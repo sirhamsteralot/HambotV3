@@ -48,7 +48,8 @@ namespace HambotV2.Commands.AssistCommands
                         string? url = arguments.Get(2);
                         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url)
                             || name.Length > DatabaseContext.AssistConnector.MaxNameLength
-                            || !Uri.TryCreate(url, UriKind.Absolute, out _))
+                            || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                            || (uri.Scheme != "http" && uri.Scheme != "https"))
                         {
                             await message.Channel.SendMessageAsync($"Usage: {context.CommandIdentifier}{Usage}");
                             return;

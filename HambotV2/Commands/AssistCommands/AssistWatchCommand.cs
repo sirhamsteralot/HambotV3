@@ -1,5 +1,6 @@
 using Discord;
 using HambotV2.Connections;
+using HambotV2.Llm;
 using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.AssistCommands
@@ -7,10 +8,18 @@ namespace HambotV2.Commands.AssistCommands
     /// <summary>
     /// Watch-task management (FR-237): <c>!assistwatch add &lt;description&gt; [url]</c> creates a
     /// proactive task, <c>!assistwatch list</c> shows active tasks, <c>!assistwatch remove &lt;id&gt;</c>
-    /// cancels one. Tier 0, DM-usable.
+    /// cancels one. Tier 0, DM-usable. Watch URLs must be public http(s) targets — private,
+    /// loopback, and link-local addresses are refused (SSRF guard, §3.26).
     /// </summary>
     internal sealed class AssistWatchCommand : ICommand
     {
+        private readonly AssistSettings _settings;
+
+        public AssistWatchCommand(AssistSettings? settings = null)
+        {
+            _settings = settings ?? new AssistSettings();
+        }
+
         public string Name => "assistwatch";
         public string Description => "Manages your assist's watch tasks (proactive monitoring)";
         public string Usage => "assistwatch [list|add <description> [url]|remove <id>]";
@@ -56,6 +65,13 @@ namespace HambotV2.Commands.AssistCommands
                         string[] parts = description.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                         if (parts.Length > 1 && Uri.TryCreate(parts[^1], UriKind.Absolute, out Uri? uri) && (uri.Scheme == "http" || uri.Scheme == "https"))
                         {
+                            // SSRF guard: tier-0 users must not point the bot at internal addresses.
+                            if (!await WatchUrlSafety.IsPublicTargetAsync(uri))
+                            {
+                                await message.Channel.SendMessageAsync("That URL points at a private or local address — watch tasks can only monitor public pages.");
+                                return;
+                            }
+
                             watchUrl = uri.ToString();
                             kind = "watch";
                             description = string.Join(' ', parts[..^1]);
@@ -67,6 +83,7 @@ namespace HambotV2.Commands.AssistCommands
                             Description = description,
                             Kind = kind,
                             WatchUrl = watchUrl,
+                            CheckIntervalMinutes = _settings.WatchCheckIntervalMinutes,
                             CreatedAtUtc = DateTimeOffset.UtcNow
                         };
                         context.DbContext.AssistWatchTasks.Add(task);

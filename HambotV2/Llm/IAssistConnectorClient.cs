@@ -26,12 +26,17 @@ namespace HambotV2.Llm
     /// <summary>
     /// HTTP-based MCP connector client: sends JSON-RPC 2.0 requests to the connector's URL using
     /// the streamable HTTP transport (POST with JSON body). Implements the minimal MCP message
-    /// set: initialize, tools/list, tools/call. Tokens are sent as bearer credentials.
+    /// set: initialize, notifications/initialized, tools/list, tools/call. Tokens are sent as
+    /// bearer credentials. The server-issued Mcp-Session-Id is kept per connector and echoed on
+    /// subsequent requests, as the streamable HTTP transport requires.
     /// </summary>
     internal sealed class HttpAssistConnectorClient : IAssistConnectorClient
     {
         private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30) };
         private readonly ILogger<HttpAssistConnectorClient> _logger;
+
+        /// <summary>MCP session ids issued by initialize, keyed by connector name.</summary>
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _sessions = new();
 
         public HttpAssistConnectorClient(ILogger<HttpAssistConnectorClient> logger)
         {
@@ -42,7 +47,7 @@ namespace HambotV2.Llm
         {
             try
             {
-                await InitializeAsync(connector, token, cancellationToken);
+                await EnsureInitializedAsync(connector, token, cancellationToken);
                 JsonElement? response = await SendRpcAsync(connector, token, "tools/list", null, cancellationToken);
                 if (response is null || !response.Value.TryGetProperty("result", out var result) || !result.TryGetProperty("tools", out var tools))
                     return [];
@@ -62,7 +67,7 @@ namespace HambotV2.Llm
         {
             try
             {
-                await InitializeAsync(connector, token, cancellationToken);
+                await EnsureInitializedAsync(connector, token, cancellationToken);
 
                 JsonDocument? args = null;
                 try { args = JsonDocument.Parse(argumentsJson); } catch (JsonException) { /* use empty args */ }
@@ -76,7 +81,14 @@ namespace HambotV2.Llm
                     return new AssistConnectorToolResult(false, "Connector unreachable.");
 
                 if (response.Value.TryGetProperty("error", out var error))
-                    return new AssistConnectorToolResult(false, $"Tool error: {error.GetProperty("message").GetString()}");
+                {
+                    // A JSON-RPC error object is not guaranteed to carry a message — fall back to
+                    // the raw object instead of throwing KeyNotFoundException.
+                    string detail = error.TryGetProperty("message", out var message)
+                        ? message.GetString() ?? error.GetRawText()
+                        : error.GetRawText();
+                    return new AssistConnectorToolResult(false, $"Tool error: {detail}");
+                }
 
                 if (response.Value.TryGetProperty("result", out var result) && result.TryGetProperty("content", out var content))
                 {
@@ -95,24 +107,35 @@ namespace HambotV2.Llm
             }
         }
 
-        private async Task InitializeAsync(DatabaseContext.AssistConnector connector, string? token, CancellationToken cancellationToken)
+        /// <summary>
+        /// Initializes the MCP session once per connector: sends initialize, keeps the returned
+        /// Mcp-Session-Id, then sends the required notifications/initialized notification before
+        /// any other request. Servers that issue no session id are re-initialized per call.
+        /// </summary>
+        private async Task EnsureInitializedAsync(DatabaseContext.AssistConnector connector, string? token, CancellationToken cancellationToken)
         {
+            if (_sessions.ContainsKey(connector.Name))
+                return;
+
             await SendRpcAsync(connector, token, "initialize", new Dictionary<string, object?>
             {
                 ["protocolVersion"] = "2025-03-26",
                 ["capabilities"] = new Dictionary<string, object?>(),
                 ["clientInfo"] = new Dictionary<string, object?> { ["name"] = "hambot-assist", ["version"] = BotVersion.Current }
             }, cancellationToken);
+
+            await SendRpcAsync(connector, token, "notifications/initialized", null, cancellationToken, isNotification: true);
         }
 
-        private async Task<JsonElement?> SendRpcAsync(DatabaseContext.AssistConnector connector, string? token, string method, object? parameters, CancellationToken cancellationToken)
+        private async Task<JsonElement?> SendRpcAsync(DatabaseContext.AssistConnector connector, string? token, string method, object? parameters, CancellationToken cancellationToken, bool isNotification = false)
         {
             var request = new Dictionary<string, object?>
             {
                 ["jsonrpc"] = "2.0",
-                ["id"] = Guid.NewGuid().ToString("N")[..8],
                 ["method"] = method
             };
+            if (!isNotification)
+                request["id"] = Guid.NewGuid().ToString("N")[..8];
             if (parameters is not null)
                 request["params"] = parameters;
 
@@ -121,35 +144,50 @@ namespace HambotV2.Llm
             message.Headers.Accept.ParseAdd("application/json, text/event-stream");
             if (!string.IsNullOrWhiteSpace(token))
                 message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            if (_sessions.TryGetValue(connector.Name, out string? sessionId))
+                message.Headers.TryAddWithoutValidation("Mcp-Session-Id", sessionId);
 
             using var response = await Client.SendAsync(message, cancellationToken);
+
+            // Keep a session id the server issues (initialize response) for subsequent requests.
+            if (response.Headers.TryGetValues("Mcp-Session-Id", out var sessionValues))
+                _sessions[connector.Name] = sessionValues.First();
+
             if (!response.IsSuccessStatusCode)
                 return null;
 
             string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            return TryParseJson(body);
+        }
 
-            // Streamable HTTP may return SSE format; extract the JSON from the data: line.
-            if (body.Contains("data:", StringComparison.Ordinal))
+        /// <summary>
+        /// Parses a response body that is either plain JSON or an SSE stream. SSE events are
+        /// separated by blank lines and one event's payload can span multiple data: lines, which
+        /// the spec joins with newlines — all of them are collected, not just the first.
+        /// </summary>
+        private static JsonElement? TryParseJson(string body)
+        {
+            string normalized = body.Replace("\r\n", "\n");
+            foreach (string eventBlock in normalized.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
             {
-                foreach (string line in body.Split('\n'))
+                var dataLines = eventBlock.Split('\n')
+                    .Where(line => line.StartsWith("data:", StringComparison.Ordinal))
+                    .Select(line => line[5..].TrimStart())
+                    .ToList();
+                string payload = dataLines.Count > 0 ? string.Join("\n", dataLines) : eventBlock.Trim();
+                if (payload.Length == 0)
+                    continue;
+                try
                 {
-                    if (line.StartsWith("data:", StringComparison.Ordinal))
-                    {
-                        body = line[5..].Trim();
-                        break;
-                    }
+                    using var doc = JsonDocument.Parse(payload);
+                    return doc.RootElement.Clone();
+                }
+                catch (JsonException)
+                {
+                    // Not this event — try the next one.
                 }
             }
-
-            try
-            {
-                using var doc = JsonDocument.Parse(body);
-                return doc.RootElement.Clone();
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
+            return null;
         }
     }
 }

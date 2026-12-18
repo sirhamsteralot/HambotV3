@@ -82,7 +82,8 @@ namespace HambotV2.Migrations
                     DailyDigestEnabled = table.Column<bool>(type: "boolean", nullable: false),
                     DailyDigestHourUtc = table.Column<int>(type: "integer", nullable: true),
                     MemoryExclusions = table.Column<string>(type: "text", nullable: true),
-                    CrossGuildAware = table.Column<bool>(type: "boolean", nullable: false)
+                    CrossGuildAware = table.Column<bool>(type: "boolean", nullable: false),
+                    ConnectorsEnabled = table.Column<bool>(type: "boolean", nullable: false)
                 },
                 constraints: table =>
                 {

@@ -124,6 +124,9 @@ namespace HambotV2.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("numeric(20,0)");
 
+                    b.Property<bool>("ConnectorsEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("CrossGuildAware")
                         .HasColumnType("boolean");
 

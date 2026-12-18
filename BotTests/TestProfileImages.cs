@@ -33,6 +33,9 @@ namespace BotTests
 
             public Task<string> DownloadTextAsync(string url, long maxBytes, CancellationToken cancellationToken = default)
                 => throw new NotSupportedException("the image commands never download text");
+
+            public Task<string> DownloadTextValidatedAsync(string url, long maxBytes, Func<Uri, Task<bool>> allowTarget, CancellationToken cancellationToken = default)
+                => throw new NotSupportedException("the image commands never download text");
         }
 
         private sealed class ImageCommandHarness

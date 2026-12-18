@@ -12,6 +12,13 @@ namespace HambotV2.Commands.AssistCommands
     /// </summary>
     internal sealed class AssistPersonaCommand : ICommand
     {
+        private readonly LlmSettings? _settings;
+
+        public AssistPersonaCommand(LlmSettings? settings = null)
+        {
+            _settings = settings;
+        }
+
         public string Name => "assistpersona";
         public string Description => "Shows or sets your assist's personal persona";
         public string Usage => "assistpersona [clear|<text>]";
@@ -26,8 +33,10 @@ namespace HambotV2.Commands.AssistCommands
 
             if (arguments.Count == 0)
             {
+                // The same injected settings the assist itself resolves from — a fresh
+                // LlmSettings would skip the Llm:Persona configuration layer.
                 string effective = setting?.Persona
-                    ?? LlmPersona.ResolveEffective(context.DbContext, guildId: null, new LlmSettings());
+                    ?? LlmPersona.ResolveEffective(context.DbContext, guildId: null, _settings ?? new LlmSettings());
                 await message.Channel.SendMessageAsync($"Your assist's persona:\n{effective}");
                 return;
             }

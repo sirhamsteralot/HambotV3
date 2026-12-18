@@ -15,6 +15,14 @@ namespace HambotV2.Commands
         Task<string> DownloadTextAsync(string url, long maxBytes, CancellationToken cancellationToken = default);
 
         Task<byte[]> DownloadBytesAsync(string url, long maxBytes, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Downloads text like <see cref="DownloadTextAsync"/>, but validates the initial target
+        /// and every redirect hop with <paramref name="allowTarget"/> before each request — the
+        /// SSRF guard for URLs supplied by untrusted users (FR-237 watch tasks). A rejected target
+        /// throws <see cref="HttpRequestException"/>.
+        /// </summary>
+        Task<string> DownloadTextValidatedAsync(string url, long maxBytes, Func<Uri, Task<bool>> allowTarget, CancellationToken cancellationToken = default);
     }
 
     /// <summary>
@@ -27,11 +35,20 @@ namespace HambotV2.Commands
         /// <summary>Cap for text content (the legacy quoteSettings.json import): generous, but bounded.</summary>
         internal const long MaxTextBytes = 16L * 1024 * 1024;
 
+        /// <summary>Redirect hops followed before a download fails; matches common client defaults.</summary>
+        private const int MaxRedirectHops = 10;
+
         private static readonly HttpClient Client = new();
 
         public async Task<string> DownloadTextAsync(string url, long maxBytes, CancellationToken cancellationToken = default)
         {
             byte[] data = await DownloadBytesAsync(url, maxBytes, cancellationToken);
+            return Encoding.UTF8.GetString(data);
+        }
+
+        public async Task<string> DownloadTextValidatedAsync(string url, long maxBytes, Func<Uri, Task<bool>> allowTarget, CancellationToken cancellationToken = default)
+        {
+            byte[] data = await DownloadBytesValidatedAsync(url, maxBytes, allowTarget, cancellationToken);
             return Encoding.UTF8.GetString(data);
         }
 
@@ -60,5 +77,56 @@ namespace HambotV2.Commands
 
             return buffer.ToArray();
         }
+
+        /// <summary>
+        /// Redirect-following download with per-hop target validation. Redirects are followed
+        /// manually (the shared client auto-follows blindly) so every hop can be checked.
+        /// </summary>
+        private static async Task<byte[]> DownloadBytesValidatedAsync(string url, long maxBytes, Func<Uri, Task<bool>> allowTarget, CancellationToken cancellationToken)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? current))
+                throw new HttpRequestException($"'{url}' is not an absolute URL.");
+
+            for (int hop = 0; hop <= MaxRedirectHops; hop++)
+            {
+                if (!await allowTarget(current))
+                    throw new HttpRequestException($"The download target '{current}' was rejected by the URL policy.");
+
+                using HttpResponseMessage response = await Client.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+                if (IsRedirect(response.StatusCode) && response.Headers.Location is { } location)
+                {
+                    current = location.IsAbsoluteUri ? location : new Uri(current, location);
+                    continue;
+                }
+
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is { } declared && declared > maxBytes)
+                    throw new HttpRequestException($"The response exceeds the {maxBytes}-byte download cap (declared {declared} bytes).");
+
+                await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                using var buffer = new MemoryStream();
+                var chunk = new byte[81920];
+                long total = 0;
+                int read;
+                while ((read = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+                {
+                    total += read;
+                    if (total > maxBytes)
+                        throw new HttpRequestException($"The response exceeds the {maxBytes}-byte download cap.");
+                    await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+                }
+                return buffer.ToArray();
+            }
+
+            throw new HttpRequestException($"The download exceeded {MaxRedirectHops} redirect hops.");
+        }
+
+        private static bool IsRedirect(System.Net.HttpStatusCode statusCode) =>
+            statusCode is System.Net.HttpStatusCode.MovedPermanently
+                or System.Net.HttpStatusCode.Found
+                or System.Net.HttpStatusCode.SeeOther
+                or System.Net.HttpStatusCode.TemporaryRedirect
+                or System.Net.HttpStatusCode.PermanentRedirect;
     }
 }
