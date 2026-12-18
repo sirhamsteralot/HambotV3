@@ -480,6 +480,9 @@ namespace HambotV2.Connections
 
             /// <summary>The Discord message id, for reaction-feedback correlation; null for proactive dot messages.</summary>
             public ulong? DiscordMessageId { get; set; }
+
+            /// <summary>Feedback signal from reactions: +1 for 👍, -1 for 👎, 0 for none. Feeds the summarization job.</summary>
+            public int FeedbackSignal { get; set; }
         }
 
         /// <summary>

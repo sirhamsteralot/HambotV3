@@ -178,6 +178,9 @@ namespace HambotV2.Migrations
                     b.Property<decimal?>("DiscordMessageId")
                         .HasColumnType("numeric(20,0)");
 
+                    b.Property<int>("FeedbackSignal")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasColumnType("text");

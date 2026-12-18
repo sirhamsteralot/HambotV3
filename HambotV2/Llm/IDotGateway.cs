@@ -16,6 +16,9 @@ namespace HambotV2.Llm
         /// <summary>Subscribes the handler to the gateway's MessageReceived event.</summary>
         void AttachMessageReceived(Func<IMessage, Task> handler);
 
+        /// <summary>Subscribes the handler to the gateway's ReactionAdded event (DM reactions for the feedback loop).</summary>
+        void AttachReactionAdded(Func<Cacheable<IUserMessage, ulong>, Cacheable<IMessageChannel, ulong>, SocketReaction, Task> handler);
+
         /// <summary>Gets (or creates) the DM channel with the given user, or null when unavailable.</summary>
         Task<IMessageChannel?> GetDmChannelAsync(ulong userId);
     }
@@ -33,6 +36,9 @@ namespace HambotV2.Llm
 
         public void AttachMessageReceived(Func<IMessage, Task> handler) =>
             _client.MessageReceived += message => handler(message);
+
+        public void AttachReactionAdded(Func<Cacheable<IUserMessage, ulong>, Cacheable<IMessageChannel, ulong>, SocketReaction, Task> handler) =>
+            _client.ReactionAdded += (message, channel, reaction) => handler(message, channel, reaction);
 
         public async Task<IMessageChannel?> GetDmChannelAsync(ulong userId)
         {

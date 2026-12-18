@@ -65,8 +65,8 @@ namespace HambotV2
                 // Only request the intents the bot actually uses; AllUnprivileged would make
                 // Discord.Net warn about unused intents at every connect (see DiscordClient).
                 // GuildMessageReactions feeds the reaction-highscore intake (unprivileged: no portal
-                // toggle; DM reactions are never read, so DirectMessageReactions stays off).
-                GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent | GatewayIntents.GuildMessageReactions
+                // toggle; DM reactions feed the dot's feedback loop, §3.26).
+                GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent | GatewayIntents.GuildMessageReactions | GatewayIntents.DirectMessageReactions
             }));
 
             // Read-only channel lookup over the shared client, so commands can validate channel arguments.

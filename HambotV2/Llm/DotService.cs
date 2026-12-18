@@ -1,5 +1,6 @@
 using System.Text;
 using Discord;
+using Discord.WebSocket;
 using HambotV2.Commands;
 using HambotV2.Connections;
 using HambotV2.Maintenance;
@@ -63,14 +64,21 @@ namespace HambotV2.Llm
             _logger = logger;
         }
 
-        /// <summary>Subscribes the message handler to the shared gateway client.</summary>
-        public void Attach() =>
+        /// <summary>Subscribes the message and reaction handlers to the shared gateway client.</summary>
+        public void Attach()
+        {
             _gateway.AttachMessageReceived(message =>
             {
                 // Started, not awaited: the gateway dispatches events one at a time.
                 _ = HandleSafelyAsync(message);
                 return Task.CompletedTask;
             });
+            _gateway.AttachReactionAdded((message, channel, reaction) =>
+            {
+                _ = HandleReactionSafelyAsync(message, channel, reaction);
+                return Task.CompletedTask;
+            });
+        }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
@@ -104,6 +112,51 @@ namespace HambotV2.Llm
                 // Never content: the message text stays out of the log.
                 _logger.LogError(ex, "Dot handling failed for message {MessageId} in channel {ChannelId}.", message.Id, message.Channel.Id);
             }
+        }
+
+        private async Task HandleReactionSafelyAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction)
+        {
+            try
+            {
+                await HandleReactionAsync(message, channel, reaction);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Dot reaction handling failed for message {MessageId}.", message.Id);
+            }
+        }
+
+        /// <summary>Records 👍/👎 reactions on dot replies as feedback signals for the summarization job.</summary>
+        internal async Task HandleReactionAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction, CancellationToken cancellationToken = default)
+        {
+            // Only reactions from the DM owner (not the bot itself).
+            if (reaction.UserId == _gateway.BotUserId)
+                return;
+
+            int signal = reaction.Emote.Name switch
+            {
+                "\U0001F44D" => 1,  // 👍
+                "\U0001F44E" => -1, // 👎
+                _ => 0
+            };
+            if (signal == 0)
+                return;
+
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
+
+            // Find the dot message row for this Discord message id — only dot replies in DMs have one.
+            var dotMessage = await database.DotMessages
+                .FirstOrDefaultAsync(row => row.DiscordMessageId == message.Id, cancellationToken);
+            if (dotMessage is null)
+                return;
+
+            // Only the DM owner's reactions count as feedback.
+            if (reaction.UserId != dotMessage.DiscordId)
+                return;
+
+            dotMessage.FeedbackSignal = signal;
+            await database.SaveChangesAsync(cancellationToken);
         }
 
         /// <summary>One gateway message through the dot pipeline; exposed so tests drive the path directly.</summary>
@@ -193,17 +246,18 @@ namespace HambotV2.Llm
                 return;
             }
 
-            // Persist the assistant reply and send it.
+            // Send the reply first, then persist it with the Discord message id for reaction correlation.
+            IUserMessage? sentMessage = await message.Channel.SendMessageAsync(reply, allowedMentions: AllowedMentions.None);
+
             database.DotMessages.Add(new DatabaseContext.DotMessage
             {
                 DiscordId = userId,
                 TimestampUtc = _timeProvider.GetUtcNow(),
                 Role = "assistant",
-                Content = reply
+                Content = reply,
+                DiscordMessageId = sentMessage?.Id
             });
             await database.SaveChangesAsync(cancellationToken);
-
-            await message.Channel.SendMessageAsync(reply, allowedMentions: AllowedMentions.None);
         }
 
         /// <summary>The periodic job: memory summarization per active user, watch-task re-checks, daily digest.</summary>
@@ -324,10 +378,11 @@ namespace HambotV2.Llm
             if (recent.Count == 0)
                 return;
 
-            var transcript = string.Join("\n", recent.Select(row => $"{row.Role}: {row.Content}"));
+            var transcript = string.Join("\n", recent.Select(row =>
+                $"{row.Role}: {row.Content}" + (row.FeedbackSignal != 0 ? $" [{(row.FeedbackSignal > 0 ? "+helpful" : "-not helpful")}]" : "")));
             var messages = new List<LlmMessage>
             {
-                new("system", "You maintain long-term memory for a personal AI assistant. Given the following conversation transcript, extract durable facts and preferences about the user as key: value lines (lowercase key, one per line). Only include facts likely to remain true across future conversations. If nothing is worth remembering, reply with exactly: NOTHING"),
+                new("system", "You maintain long-term memory for a personal AI assistant. Given the following conversation transcript, extract durable facts and preferences about the user as key: value lines (lowercase key, one per line). Only include facts likely to remain true across future conversations. Messages marked [-not helpful] were rated negatively — do not derive memories from them; messages marked [+helpful] were rated positively — prefer facts from them. If nothing is worth remembering, reply with exactly: NOTHING"),
                 new("user", transcript)
             };
 
