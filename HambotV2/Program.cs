@@ -211,6 +211,7 @@ namespace HambotV2
             builder.Services.AddSingleton(dotSettings);
             builder.Services.AddSingleton<IDotGateway>(serviceProvider =>
                 new DiscordDotGateway(serviceProvider.GetRequiredService<DiscordSocketClient>()));
+            builder.Services.AddSingleton<IDotConnectorClient, HttpDotConnectorClient>();
             builder.Services.AddSingleton<DotService>(serviceProvider => new DotService(
                 serviceProvider.GetRequiredService<LlmSettings>(),
                 serviceProvider.GetRequiredService<DotSettings>(),
@@ -222,6 +223,7 @@ namespace HambotV2
                 serviceProvider.GetRequiredService<TimeProvider>(),
                 serviceProvider.GetRequiredService<ILogger<DotService>>(),
                 serviceProvider.GetService<IVirtualCommandRunner>(),
+                serviceProvider.GetService<IDotConnectorClient>(),
                 serviceProvider.GetService<IHttpContentDownloader>(),
                 serviceProvider.GetService<IMaintenanceMode>()));
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DotService>());
