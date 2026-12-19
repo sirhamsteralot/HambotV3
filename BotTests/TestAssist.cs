@@ -66,6 +66,7 @@ namespace BotTests
         {
             public AssistConnectorToolResult Result { get; set; } = new(true, "tool output");
             public List<string> CalledTools { get; } = new();
+            public List<string> InvalidatedSessions { get; } = new();
 
             public Task<IReadOnlyList<string>> ListToolsAsync(DatabaseContext.AssistConnector connector, string? token, CancellationToken cancellationToken = default)
                 => Task.FromResult<IReadOnlyList<string>>(new List<string> { "tool-a" });
@@ -75,6 +76,8 @@ namespace BotTests
                 CalledTools.Add($"{connector.Name}/{toolName}");
                 return Task.FromResult(Result);
             }
+
+            public void InvalidateSession(string connectorName) => InvalidatedSessions.Add(connectorName);
         }
 
         private sealed class FakeCommandRunner : IVirtualCommandRunner
@@ -1111,7 +1114,8 @@ namespace BotTests
         public async Task AssistConnector_Add_List_Remove_Roundtrip()
         {
             var rig = CreateRig();
-            var command = new AssistConnectorCommand();
+            var connectorClient = new FakeConnectorClient();
+            var command = new AssistConnectorCommand(connectorClient);
             var sent = new List<string>();
             var context = CreateContext(rig.Database);
 
@@ -1125,6 +1129,8 @@ namespace BotTests
 
             await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector remove files", sent).Object, context);
             Assert.IsNull(await rig.Database.AssistConnectors.FindAsync(["files"]));
+            Assert.AreEqual(1, connectorClient.InvalidatedSessions.Count, "Removal drops the cached MCP session");
+            Assert.AreEqual("files", connectorClient.InvalidatedSessions[0]);
         }
     }
 }

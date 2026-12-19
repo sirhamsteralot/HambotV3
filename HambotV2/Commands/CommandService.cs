@@ -74,6 +74,9 @@ namespace HambotV2.Commands
         /// <summary>The parsed <c>Llm:Assist</c> configuration section; defaults apply when no configuration is supplied (tests).</summary>
         private readonly AssistSettings _assistSettings;
 
+        /// <summary>The MCP connector client, resolved by production DI; null keeps the registry usable in tests (session invalidation on connector removal is then skipped).</summary>
+        private readonly IAssistConnectorClient? _connectorClient;
+
         /// <summary>
         /// The signal defaults to an isolated instance, and the backup & stability and presence dependencies to null, which
         /// keeps the registry usable in tests that do not exercise those features (the affected
@@ -97,7 +100,8 @@ namespace HambotV2.Commands
             ILinkMappingStore? linkMappingStore = null,
             LinkFixSettings? linkFixSettings = null,
             ReactionHighscoresSettings? reactionHighscoresSettings = null,
-            ReactionHighscoreService? reactionHighscoreService = null)
+            ReactionHighscoreService? reactionHighscoreService = null,
+            IAssistConnectorClient? connectorClient = null)
         {
             _deliverySignal = deliverySignal ?? new ScheduledDeliverySignal();
             _backupManager = backupManager;
@@ -120,6 +124,7 @@ namespace HambotV2.Commands
             _reactionHighscoresSettings = reactionHighscoresSettings ?? ReactionHighscoresSettings.FromConfiguration(configuration);
             _reactionHighscoreService = reactionHighscoreService;
             _assistSettings = AssistSettings.FromConfiguration(configuration);
+            _connectorClient = connectorClient;
         }
 
         public Dictionary<string, ICommand> Commands { get; } = new();
@@ -129,7 +134,7 @@ namespace HambotV2.Commands
 
         public void RegisterCommands()
         {
-            RegisterAllCommands.RegisterCommands(this, _deliverySignal, _backupManager, _maintenanceMode, _notificationPublisher, _notificationChannelStore, _healthSnapshotProvider, _presenceService, _httpContentDownloader, _reminderSettings, _quoteOfTheDaySettings, _quoteSearchBacklog, _guildChannelLookup, _llmGate, _llmSettings, _llmUpdateService, _runtimeOptions, _linkMappingStore, _linkFixSettings, _reactionHighscoresSettings, _reactionHighscoreService, _assistSettings);
+            RegisterAllCommands.RegisterCommands(this, _deliverySignal, _backupManager, _maintenanceMode, _notificationPublisher, _notificationChannelStore, _healthSnapshotProvider, _presenceService, _httpContentDownloader, _reminderSettings, _quoteOfTheDaySettings, _quoteSearchBacklog, _guildChannelLookup, _llmGate, _llmSettings, _llmUpdateService, _runtimeOptions, _linkMappingStore, _linkFixSettings, _reactionHighscoresSettings, _reactionHighscoreService, _assistSettings, _connectorClient);
             CommandsRegistered = true;
         }
 

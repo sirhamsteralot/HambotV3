@@ -254,6 +254,180 @@ namespace BotTests
         }
 
         [TestMethod]
+        public async Task McpClient_Reinitializes_And_Retries_Once_When_The_Session_Expires()
+        {
+            using var server = new StubServer();
+            int initializeCount = 0;
+            server.Handler = async context =>
+            {
+                string recordedBody = server.LastRequest.Body;
+                using var doc = JsonDocument.Parse(recordedBody);
+                string method = doc.RootElement.GetProperty("method").GetString()!;
+
+                switch (method)
+                {
+                    case "initialize":
+                        initializeCount++;
+                        await StubServer.RespondJson(context, RpcResult(RequestId(recordedBody), "{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{}}"), sessionId: $"sess-{initializeCount}");
+                        break;
+                    case "notifications/initialized":
+                        context.Response.StatusCode = 202;
+                        break;
+                    case "tools/list":
+                        // The first session is expired (server restarted); the re-initialized one works.
+                        if (server.LastRequest.SessionId == "sess-1")
+                        {
+                            context.Response.StatusCode = 404;
+                            break;
+                        }
+                        await StubServer.RespondJson(context, RpcResult(RequestId(recordedBody), "{\"tools\":[{\"name\":\"tool-a\"}]}"));
+                        break;
+                    default:
+                        context.Response.StatusCode = 400;
+                        break;
+                }
+            };
+
+            var client = new HttpAssistConnectorClient(NullLogger<HttpAssistConnectorClient>.Instance);
+            var connector = Connector(server);
+
+            IReadOnlyList<string> tools = await client.ListToolsAsync(connector, null);
+
+            Assert.AreEqual(1, tools.Count, "The retried call after re-initializing succeeds");
+            Assert.AreEqual("tool-a", tools[0]);
+
+            List<(string Method, string Path, string? SessionId, string Body)> requests;
+            lock (server.Requests)
+                requests = server.Requests.ToList();
+
+            Assert.AreEqual(2, requests.Count(r => r.Body.Contains("\"initialize\"")), "The expired session forces one re-initialize");
+            var toolsListRequests = requests.Where(r => r.Body.Contains("tools/list")).ToList();
+            Assert.AreEqual(2, toolsListRequests.Count, "The failed call is retried exactly once");
+            Assert.AreEqual("sess-1", toolsListRequests[0].SessionId);
+            Assert.AreEqual("sess-2", toolsListRequests[1].SessionId, "The retry echoes the new session id");
+        }
+
+        [TestMethod]
+        public async Task McpClient_Initialize_Error_Sends_No_Further_Requests()
+        {
+            using var server = new StubServer();
+            server.Handler = async context =>
+            {
+                string recordedBody = server.LastRequest.Body;
+                using var doc = JsonDocument.Parse(recordedBody);
+                string method = doc.RootElement.GetProperty("method").GetString()!;
+
+                if (method == "initialize")
+                {
+                    await StubServer.RespondJson(context, $"{{\"jsonrpc\":\"2.0\",\"id\":\"{RequestId(recordedBody)}\",\"error\":{{\"code\":-32000,\"message\":\"no capacity\"}}}}");
+                    return;
+                }
+                context.Response.StatusCode = 500;
+            };
+
+            var client = new HttpAssistConnectorClient(NullLogger<HttpAssistConnectorClient>.Instance);
+
+            IReadOnlyList<string> tools = await client.ListToolsAsync(Connector(server), null);
+            AssistConnectorToolResult call = await client.CallToolAsync(Connector(server), null, "tool-a", "{}");
+
+            Assert.AreEqual(0, tools.Count);
+            Assert.IsFalse(call.Success);
+
+            List<(string Method, string Path, string? SessionId, string Body)> requests;
+            lock (server.Requests)
+                requests = server.Requests.ToList();
+
+            Assert.IsTrue(requests.All(r => r.Body.Contains("\"initialize\"")),
+                "A failed initialize sends no initialized notification and no real call");
+            Assert.AreEqual(2, requests.Count, "Each call retries initialize once (no cached failure)");
+        }
+
+        [TestMethod]
+        public async Task McpClient_Without_Session_Id_Initializes_Only_Once()
+        {
+            using var server = new StubServer();
+            server.Handler = async context =>
+            {
+                string recordedBody = server.LastRequest.Body;
+                using var doc = JsonDocument.Parse(recordedBody);
+                string method = doc.RootElement.GetProperty("method").GetString()!;
+
+                switch (method)
+                {
+                    case "initialize":
+                        // No Mcp-Session-Id header: the server issues no session id.
+                        await StubServer.RespondJson(context, RpcResult(RequestId(recordedBody), "{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{}}"));
+                        break;
+                    case "notifications/initialized":
+                        context.Response.StatusCode = 202;
+                        break;
+                    case "tools/list":
+                        await StubServer.RespondJson(context, RpcResult(RequestId(recordedBody), "{\"tools\":[{\"name\":\"tool-a\"}]}"));
+                        break;
+                    default:
+                        context.Response.StatusCode = 400;
+                        break;
+                }
+            };
+
+            var client = new HttpAssistConnectorClient(NullLogger<HttpAssistConnectorClient>.Instance);
+            var connector = Connector(server);
+
+            await client.ListToolsAsync(connector, null);
+            await client.ListToolsAsync(connector, null);
+
+            List<(string Method, string Path, string? SessionId, string Body)> requests;
+            lock (server.Requests)
+                requests = server.Requests.ToList();
+
+            Assert.AreEqual(1, requests.Count(r => r.Body.Contains("\"initialize\"")),
+                "The initialized flag short-circuits even when the server issues no session id");
+            Assert.AreEqual(2, requests.Count(r => r.Body.Contains("tools/list")));
+        }
+
+        [TestMethod]
+        public async Task McpClient_InvalidateSession_Forces_Reinitialize()
+        {
+            using var server = new StubServer();
+            server.Handler = async context =>
+            {
+                string recordedBody = server.LastRequest.Body;
+                using var doc = JsonDocument.Parse(recordedBody);
+                string method = doc.RootElement.GetProperty("method").GetString()!;
+
+                switch (method)
+                {
+                    case "initialize":
+                        await StubServer.RespondJson(context, RpcResult(RequestId(recordedBody), "{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{}}"), sessionId: "sess-1");
+                        break;
+                    case "notifications/initialized":
+                        context.Response.StatusCode = 202;
+                        break;
+                    case "tools/list":
+                        await StubServer.RespondJson(context, RpcResult(RequestId(recordedBody), "{\"tools\":[{\"name\":\"tool-a\"}]}"));
+                        break;
+                    default:
+                        context.Response.StatusCode = 400;
+                        break;
+                }
+            };
+
+            var client = new HttpAssistConnectorClient(NullLogger<HttpAssistConnectorClient>.Instance);
+            var connector = Connector(server);
+
+            await client.ListToolsAsync(connector, null);
+            client.InvalidateSession(connector.Name);
+            await client.ListToolsAsync(connector, null);
+
+            List<(string Method, string Path, string? SessionId, string Body)> requests;
+            lock (server.Requests)
+                requests = server.Requests.ToList();
+
+            Assert.AreEqual(2, requests.Count(r => r.Body.Contains("\"initialize\"")),
+                "Invalidation drops the cached session so the next call re-initializes");
+        }
+
+        [TestMethod]
         public async Task Downloader_Validated_Follows_Redirect_When_Hops_Are_Allowed()
         {
             using var server = new StubServer();

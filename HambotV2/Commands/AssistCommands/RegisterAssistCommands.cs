@@ -11,7 +11,7 @@ namespace HambotV2.Commands.AssistCommands
     /// </summary>
     internal static class RegisterAssistCommands
     {
-        public static void RegisterCommands(ICommandService commandService, LlmSettings? llmSettings = null, AssistSettings? assistSettings = null)
+        public static void RegisterCommands(ICommandService commandService, LlmSettings? llmSettings = null, AssistSettings? assistSettings = null, IAssistConnectorClient? connectorClient = null)
         {
             commandService.RegisterCommand("assistallow", new AssistAllowCommand());
             commandService.RegisterCommand("assistrevoke", new AssistRevokeCommand());
@@ -23,7 +23,7 @@ namespace HambotV2.Commands.AssistCommands
             commandService.RegisterCommand("assistwatch", new AssistWatchCommand(assistSettings));
             commandService.RegisterCommand("assistexport", new AssistExportCommand());
             commandService.RegisterCommand("assistdelete", new AssistDeleteCommand());
-            commandService.RegisterCommand("assistconnector", new AssistConnectorCommand());
+            commandService.RegisterCommand("assistconnector", new AssistConnectorCommand(connectorClient));
         }
     }
 }

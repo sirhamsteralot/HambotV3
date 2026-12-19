@@ -13,6 +13,13 @@ namespace HambotV2.Commands.AssistCommands
     /// </summary>
     internal sealed class AssistConnectorCommand : ICommand
     {
+        private readonly IAssistConnectorClient? _connectorClient;
+
+        public AssistConnectorCommand(IAssistConnectorClient? connectorClient = null)
+        {
+            _connectorClient = connectorClient;
+        }
+
         public string Name => "assistconnector";
         public string Description => "Manages external MCP connectors for the assist (bot owner only)";
         public string Usage => "assistconnector [list|add <name> <url> [token]|remove <name>]";
@@ -99,6 +106,8 @@ namespace HambotV2.Commands.AssistCommands
                         if (connector.TokenSecretKey is not null)
                             await BotSettingOverride.ClearAsync(context.DbContext, connector.TokenSecretKey);
                         await context.DbContext.SaveChangesAsync();
+                        // Drop the cached MCP session so a re-added connector of the same name re-initializes.
+                        _connectorClient?.InvalidateSession(name);
                         await message.Channel.SendMessageAsync($"Connector '{name}' removed.");
                         return;
                     }
