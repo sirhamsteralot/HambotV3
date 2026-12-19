@@ -48,6 +48,9 @@ namespace HambotV2.Migrations
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DisabledTools")
+                        .HasColumnType("text");
+
                     b.Property<string>("TokenSecretKey")
                         .HasColumnType("text");
 

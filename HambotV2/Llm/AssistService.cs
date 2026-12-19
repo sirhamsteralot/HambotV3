@@ -290,8 +290,8 @@ namespace HambotV2.Llm
         private async Task RunAssistAsync(IDatabaseContext database, ulong userId, DatabaseContext.AssistUserSetting userSetting, IMessage message, DateTimeOffset now, CancellationToken cancellationToken)
         {
             // Describe attachments for the conversation record (FR-239): filename/type/size only —
-            // attachment content is not downloaded or read.
-            string content = await DescribeMessageAsync(message, cancellationToken);
+            // attachment content is not downloaded or read. The describer is shared by all LLM surfaces.
+            string content = LlmMessageContentDescriber.Describe(message);
 
             // Persist the user's message as part of the conversation thread.
             database.AssistMessages.Add(new DatabaseContext.AssistMessage
@@ -457,7 +457,7 @@ namespace HambotV2.Llm
         /// <summary>
         /// Parses [CONNECTOR: name tool {json-args}] markers from the assist's reply, invokes the tool
         /// on the named MCP connector (FR-252), and replaces each marker with its result. Unknown
-        /// connectors are replaced with a refusal note.
+        /// connectors and owner-disabled tools (FR-243) are replaced with a refusal note.
         /// </summary>
         private async Task<string> ExecuteConnectorMarkersAsync(IDatabaseContext database, string reply, CancellationToken cancellationToken)
         {
@@ -486,6 +486,11 @@ namespace HambotV2.Llm
                 if (connector is null)
                 {
                     replacement = $"_(Connector '{connectorName}' is not registered.)_";
+                }
+                else if (connector.IsToolDisabled(toolName))
+                {
+                    // The owner disabled this tool on the connector (FR-243) — refuse, never call.
+                    replacement = $"_(Tool '{toolName}' on connector '{connectorName}' is disabled.)_";
                 }
                 else
                 {
@@ -597,23 +602,6 @@ namespace HambotV2.Llm
                 return string.Empty;
 
             return string.Join("\n", memories.Select(row => $"- {row.Key}: {row.Value}"));
-        }
-
-        /// <summary>Describes a message's content plus any attachments for the conversation record.</summary>
-        private async Task<string> DescribeMessageAsync(IMessage message, CancellationToken cancellationToken)
-        {
-            var builder = new StringBuilder(message.Content);
-
-            foreach (var attachment in message.Attachments)
-            {
-                string description = $"[attachment: {attachment.Filename} ({attachment.ContentType ?? "unknown type"}, {attachment.Size} bytes)]";
-                // Images are described inline; other files note their presence for the model to ask about.
-                if (attachment.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
-                    description = $"[image: {attachment.Filename}]";
-                builder.AppendLine(description);
-            }
-
-            return builder.ToString().Trim();
         }
 
         /// <summary>Condenses recent DM history into durable AssistMemory rows via one LLM call per user.</summary>

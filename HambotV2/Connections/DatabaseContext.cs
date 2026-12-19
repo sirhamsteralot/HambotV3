@@ -565,7 +565,28 @@ namespace HambotV2.Connections
             /// <summary>Reference to the secret holding the auth token (a BotSetting key); null = no auth.</summary>
             public string? TokenSecretKey { get; set; }
 
+            /// <summary>Comma-separated tool names the owner has disabled on this connector (case-insensitive); null/empty = every tool allowed.</summary>
+            public string? DisabledTools { get; set; }
+
             public DateTimeOffset CreatedAtUtc { get; set; }
+
+            /// <summary>Whether the owner has disabled this tool on the connector (FR-243).</summary>
+            public bool IsToolDisabled(string toolName) =>
+                DisabledTools?
+                    .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .Contains(toolName, StringComparer.OrdinalIgnoreCase) == true;
+
+            /// <summary>Adds or removes a tool name in the disabled set (FR-243).</summary>
+            public void SetToolDisabled(string toolName, bool disabled)
+            {
+                var tools = DisabledTools?
+                    .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .ToList() ?? [];
+                tools.RemoveAll(row => string.Equals(row, toolName, StringComparison.OrdinalIgnoreCase));
+                if (disabled)
+                    tools.Add(toolName);
+                DisabledTools = tools.Count == 0 ? null : string.Join(",", tools);
+            }
         }
     }
 }

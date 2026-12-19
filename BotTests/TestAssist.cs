@@ -191,7 +191,7 @@ namespace BotTests
             return channel;
         }
 
-        private static Mock<IMessage> CreateDmMessage(ulong authorId, string content, List<string>? sent = null, ulong messageId = 1)
+        private static Mock<IMessage> CreateDmMessage(ulong authorId, string content, List<string>? sent = null, ulong messageId = 1, IAttachment[]? attachments = null)
         {
             var author = new Mock<IUser>();
             author.SetupGet(u => u.Id).Returns(authorId);
@@ -216,7 +216,7 @@ namespace BotTests
             message.SetupGet(m => m.Author).Returns(author.Object);
             message.SetupGet(m => m.Channel).Returns(dmChannel.Object);
             message.SetupGet(m => m.Content).Returns(content);
-            message.SetupGet(m => m.Attachments).Returns(new List<IAttachment>());
+            message.SetupGet(m => m.Attachments).Returns(attachments ?? []);
             return message;
         }
 
@@ -340,6 +340,28 @@ namespace BotTests
             Assert.AreEqual("remember this", rows[0].Content);
             Assert.AreEqual("assistant", rows[1].Role);
             Assert.AreEqual("an assist reply", rows[1].Content);
+        }
+
+        [TestMethod]
+        public async Task Assist_Describes_Attachments_Inline_Without_Reading_Them()
+        {
+            var rig = CreateRig();
+            await AllowAndEnableAsync(rig.Database, UserId);
+
+            IAttachment[] attachments =
+            [
+                Mock.Of<IAttachment>(a => a.Filename == "pic.png" && a.ContentType == "image/png" && a.Size == 100),
+                Mock.Of<IAttachment>(a => a.Filename == "notes.txt" && a.ContentType == "text/plain" && a.Size == 42)
+            ];
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "look at these", sent, attachments: attachments);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            var row = await rig.Database.AssistMessages
+                .Where(r => r.DiscordId == UserId && r.Role == "user")
+                .SingleAsync();
+            Assert.IsTrue(row.Content.Contains("[image: pic.png]"), "Images are described inline by filename");
+            Assert.IsTrue(row.Content.Contains("[attachment: notes.txt (text/plain, 42 bytes)]"), "Other files note name, type, and size");
         }
 
         [TestMethod]
@@ -923,6 +945,34 @@ namespace BotTests
         }
 
         [TestMethod]
+        public async Task Assist_Connector_Marker_Refused_For_Owner_Disabled_Tool()
+        {
+            var connectorClient = new FakeConnectorClient();
+            var rig = CreateRig(connectorClient: connectorClient, commandRunner: new FakeCommandRunner());
+            await AllowAndEnableAsync(rig.Database, UserId);
+            var setting = await rig.Database.AssistUserSettings.FindAsync([UserId]);
+            setting!.ConnectorsEnabled = true;
+            rig.Database.AssistConnectors.Add(new DatabaseContext.AssistConnector
+            {
+                Name = "files",
+                Url = "http://connector.example/mcp",
+                DisabledTools = "read",
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await rig.Database.SaveChangesAsync();
+
+            rig.Client.Reply = "Let me read that.\n[CONNECTOR: files read {\"path\":\"a.txt\"}]";
+
+            var sent = new List<string>();
+            var message = CreateDmMessage(UserId, "read a.txt", sent);
+            await rig.Service.HandleMessageAsync(message.Object);
+
+            Assert.AreEqual(0, connectorClient.CalledTools.Count, "An owner-disabled tool is never invoked");
+            Assert.IsTrue(sent[0].Contains("disabled"), "The marker is replaced with a refusal note");
+            Assert.IsFalse(sent[0].Contains("[CONNECTOR:"), "No raw marker reaches the user");
+        }
+
+        [TestMethod]
         public async Task Assist_CrossGuild_Embeds_Mutual_Guild_Messages_As_Untrusted_Context()
         {
             var rig = CreateRig(mutualGuildMessages: new List<string> { "[GuildA/#general] hello from the guild" });
@@ -1131,6 +1181,31 @@ namespace BotTests
             Assert.IsNull(await rig.Database.AssistConnectors.FindAsync(["files"]));
             Assert.AreEqual(1, connectorClient.InvalidatedSessions.Count, "Removal drops the cached MCP session");
             Assert.AreEqual("files", connectorClient.InvalidatedSessions[0]);
+        }
+
+        [TestMethod]
+        public async Task AssistConnector_Tool_Enable_Disable_Roundtrip()
+        {
+            var rig = CreateRig();
+            var connectorClient = new FakeConnectorClient();
+            var command = new AssistConnectorCommand(connectorClient);
+            var sent = new List<string>();
+            var context = CreateContext(rig.Database);
+
+            await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector add files http://localhost:9000/mcp", sent).Object, context);
+            await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector disable files tool-a", sent).Object, context);
+
+            var connector = await rig.Database.AssistConnectors.FindAsync(["files"]);
+            Assert.IsTrue(connector!.IsToolDisabled("tool-a"), "The disabled tool is persisted on the connector");
+            Assert.IsTrue(connector.IsToolDisabled("TOOL-A"), "The comparison is case-insensitive");
+
+            await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector tools files", sent).Object, context);
+            Assert.IsTrue(sent.Any(s => s.Contains("tool-a") && s.Contains("disabled")), "The tool list shows the disabled state");
+
+            await command.ExecuteCommand(CreateCommandMessage(BotOwnerId, "assistconnector enable files tool-a", sent).Object, context);
+            connector = await rig.Database.AssistConnectors.FindAsync(["files"]);
+            Assert.IsFalse(connector!.IsToolDisabled("tool-a"), "Re-enabling clears the disabled tool");
+            Assert.IsNull(connector.DisabledTools, "An empty disabled set is stored as null");
         }
     }
 }
