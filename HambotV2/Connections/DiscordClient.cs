@@ -19,10 +19,11 @@ namespace HambotV2.Connections
         private readonly EmbedLinkRepostService _embedLinkRepostService;
         private readonly ReactionHighscoreService _reactionHighscoreService;
         private readonly ChatParticipationService _chatParticipationService;
+        private readonly AssistService _assistService;
         private readonly string _logFormat;
         private readonly DiscordSocketClient _client;
 
-        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, ReactionHighscoreService reactionHighscoreService, ChatParticipationService chatParticipationService, DiscordSocketClient client)
+        public DiscordClient(ILogger<DiscordClient> logger, IConfiguration configuration, IServiceProvider serviceProvider, IGuildSettingsService guildSettingsService, SlashCommandService slashCommandService, ButtonPaginationService buttonPaginationService, EmbedLinkRepostService embedLinkRepostService, ReactionHighscoreService reactionHighscoreService, ChatParticipationService chatParticipationService, AssistService assistService, DiscordSocketClient client)
         {
             _logger = logger;
             _configuration = configuration;
@@ -33,6 +34,7 @@ namespace HambotV2.Connections
             _embedLinkRepostService = embedLinkRepostService;
             _reactionHighscoreService = reactionHighscoreService;
             _chatParticipationService = chatParticipationService;
+            _assistService = assistService;
             _logFormat = configuration["BotConfiguration:LogFormat"]!;
             // The client comes from DI (shared with ReminderDmSender, container-owned);
             // its gateway intents are configured once at the composition root.
@@ -69,6 +71,10 @@ namespace HambotV2.Connections
             // guild that never enabled it costs one database read; without an Llm:ApiKey the
             // service's handlers no-op through the gate.
             _chatParticipationService.Attach();
+
+            // Personal assist: unconditional — the per-user allow+opt-in is checked per DM, so a user
+            // who never enabled it costs one database read; without an Llm:ApiKey the service no-ops.
+            _assistService.Attach();
 
             await _client.LoginAsync(TokenType.Bot, _configuration["Secrets:BotToken"]);
             await _client.StartAsync();

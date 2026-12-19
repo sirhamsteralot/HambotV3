@@ -7,7 +7,7 @@ namespace HambotV2.Commands.LlmCommands
     {
         public const string NotConfigured = "LLM features are not configured on this installation.";
 
-        public static bool TryParseSurface(string? name, out LlmSurface surface, bool includeChat = false)
+        public static bool TryParseSurface(string? name, out LlmSurface surface, bool includeChat = false, bool includeDot = false)
         {
             switch (name)
             {
@@ -20,6 +20,9 @@ namespace HambotV2.Commands.LlmCommands
                 case "chat" when includeChat:
                     surface = LlmSurface.Chat;
                     return true;
+                case "assist" when includeDot:
+                    surface = LlmSurface.Assist;
+                    return true;
                 default:
                     surface = default;
                     return false;
@@ -30,6 +33,7 @@ namespace HambotV2.Commands.LlmCommands
         {
             LlmSurface.Presence => "Presence",
             LlmSurface.Chat => "Chat",
+            LlmSurface.Assist => "Assist",
             _ => "Bio"
         };
 

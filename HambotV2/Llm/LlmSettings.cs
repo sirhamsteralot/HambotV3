@@ -31,11 +31,15 @@ namespace HambotV2.Llm
         /// <summary>The bio-update model from <c>Llm:BioUpdates:Model</c>; null = inherit the global chain.</summary>
         public string? BioUpdatesModel { get; init; }
 
+        /// <summary>The personal-assist model from <c>Llm:Assist:Model</c>; null = inherit the global chain.</summary>
+        public string? DotModel { get; init; }
+
         /// <summary>This surface's configured model, or null when unset (inherit the global model chain).</summary>
         public string? SurfaceModel(LlmSurface surface) => surface switch
         {
             LlmSurface.Chat => ChatModel,
             LlmSurface.Presence => PresenceUpdatesModel,
+            LlmSurface.Assist => DotModel,
             _ => BioUpdatesModel
         };
 
@@ -103,6 +107,7 @@ namespace HambotV2.Llm
                 ChatModel = configuration?["Llm:Chat:Model"] is { Length: > 0 } chatModel ? chatModel : null,
                 PresenceUpdatesModel = configuration?["Llm:PresenceUpdates:Model"] is { Length: > 0 } presenceModel ? presenceModel : null,
                 BioUpdatesModel = configuration?["Llm:BioUpdates:Model"] is { Length: > 0 } bioModel ? bioModel : null,
+                DotModel = configuration?["Llm:Assist:Model"] is { Length: > 0 } dotModel ? dotModel : null,
                 Persona = configuration?["Llm:Persona"],
                 PresenceUpdatesEnabled = bool.TryParse(configuration?["Llm:PresenceUpdates:Enabled"], out bool presence) && presence,
                 PresenceUpdatesIntervalMinutes = intervalMinutes,

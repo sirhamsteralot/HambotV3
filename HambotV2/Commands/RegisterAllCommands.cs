@@ -1,5 +1,6 @@
 using HambotV2.Backups;
 using HambotV2.Commands.BackupCommands;
+using HambotV2.Commands.AssistCommands;
 using HambotV2.Commands.LinkFixCommands;
 using HambotV2.Commands.LlmCommands;
 using HambotV2.Commands.QuoteCommands;
@@ -48,7 +49,9 @@ namespace HambotV2.Commands
             ILinkMappingStore? linkMappingStore = null,
             LinkFixSettings? linkFixSettings = null,
             ReactionHighscoresSettings? reactionHighscoresSettings = null,
-            ReactionHighscoreService? reactionHighscoreService = null)
+            ReactionHighscoreService? reactionHighscoreService = null,
+            AssistSettings? assistSettings = null,
+            IAssistConnectorClient? connectorClient = null)
         {
             RegisterSystemCommands.RegisterCommands(commandService, notificationChannelStore, healthSnapshotProvider, presenceService, httpContentDownloader);
             RegisterQuoteCommands.RegisterCommands(commandService, quoteSearchBacklog ?? new QuoteSearchBacklog(), quoteOfTheDaySettings, httpContentDownloader);
@@ -58,6 +61,7 @@ namespace HambotV2.Commands
             RegisterLlmCommands.RegisterCommands(commandService, llmGate, llmSettings, llmUpdateService, runtimeOptions, guildChannelLookup);
             RegisterLinkFixCommands.RegisterCommands(commandService, linkMappingStore, linkFixSettings);
             RegisterReactionHighscoreCommands.RegisterCommands(commandService, reactionHighscoresSettings, reactionHighscoreService, guildChannelLookup);
+            RegisterAssistCommands.RegisterCommands(commandService, llmSettings, assistSettings, connectorClient);
         }
     }
 }

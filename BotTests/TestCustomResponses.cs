@@ -122,7 +122,7 @@ namespace BotTests
 
         [TestMethod]
         [DataRow("UPPER")]
-        [DataRow("with.dot")]
+        [DataRow("with.assist")]
         [DataRow("!bang")]
         [DataRow("café")]
         public async Task AddResponse_Rejects_InvalidNames(string name)
@@ -296,11 +296,11 @@ namespace BotTests
                 new List<string> { "There are no custom responses in this server yet — add one with !addresponse <name> <content>" },
                 await harness.Execute(list, "!listresponses"));
 
-            foreach (string name in new[] { "zeta", "alpha", "mid-dot" })
+            foreach (string name in new[] { "zeta", "alpha", "mid-assist" })
                 await harness.Execute(add, $"!addresponse {name} hello");
 
             CollectionAssert.AreEqual(
-                new List<string> { "Custom responses: alpha, mid-dot, zeta" },
+                new List<string> { "Custom responses: alpha, mid-assist, zeta" },
                 await harness.Execute(list, "!listresponses"));
         }
 
@@ -456,7 +456,7 @@ namespace BotTests
             foreach (string valid in new[] { "a", "plain", "with-digit2", "with-hyphen", "with_underscore", new string('x', CustomResponseNames.MaxLength) })
                 Assert.IsTrue(CustomResponseNames.IsValid(valid), $"'{valid}' must be a valid response name");
 
-            foreach (string invalid in new[] { "", "UPPER", "with space", "with.dot", "!", "ümlaut", new string('x', CustomResponseNames.MaxLength + 1) })
+            foreach (string invalid in new[] { "", "UPPER", "with space", "with.assist", "!", "ümlaut", new string('x', CustomResponseNames.MaxLength + 1) })
                 Assert.IsFalse(CustomResponseNames.IsValid(invalid), $"'{invalid}' must be an invalid response name");
         }
     }
