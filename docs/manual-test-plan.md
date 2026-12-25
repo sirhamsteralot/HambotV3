@@ -16,6 +16,7 @@ Run against a **test deployment**: a second Discord application (own token), a t
    WATCHDOG_GATEWAY_DOWN_ALERT_MINUTES=1
    WATCHDOG_RE_ALERT_MINUTES=2
    BACKUP_INTERVAL=60
+   BACKUP_CHECK_INTERVAL=10
    BACKUP_RETENTION=3
    BACKUP_TEST_INTERVAL=300
    # Optional, for §16 (LLM) — without LLM_API_KEY every LLM feature is inactive:
@@ -63,6 +64,7 @@ Note: `POSTGRES_PASSWORD` only applies on first volume init — keep the old pas
 | 2.5 | Second account runs `!backup` | Permission denied (tier 4). |
 | 2.6 | `!backup` in a DM | Works — DM-usable. |
 | 2.7 | Wait for >3 sidecar dumps | Only `BACKUP_RETENTION=3` files remain. |
+| 2.8 | With `BACKUP_TEST_INTERVAL=300` and `BACKUP_CHECK_INTERVAL=10`, note the due time of the next restore test (last test + 300 s) and watch `docker compose logs -f backup` | The restore test starts within ~10 s of the due time — at the next scheduler wake, not at the next backup pass — and `.last-restore-test` updates immediately afterwards. |
 
 ## 3. Restore & maintenance mode — the destructive core path
 

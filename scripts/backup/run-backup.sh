@@ -33,6 +33,7 @@ set -euo pipefail
 : "${PGPASSWORD:?PGPASSWORD must be set (compose passes it from .env)}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 BACKUP_INTERVAL="${BACKUP_INTERVAL:-86400}"                 # seconds between backups (default 24h)
+BACKUP_CHECK_INTERVAL="${BACKUP_CHECK_INTERVAL:-60}"       # seconds between scheduler wakes (default 60s)
 BACKUP_RETENTION="${BACKUP_RETENTION:-7}"                  # most recent dumps to keep locally
 BACKUP_TEST_INTERVAL="${BACKUP_TEST_INTERVAL:-2592000}"    # seconds between restore tests (default 30 days)
 BACKUP_MIN_SIZE="${BACKUP_MIN_SIZE:-1024}"                 # bytes; a valid dump must reach this size
@@ -248,7 +249,7 @@ restore_test_due() {
     [ $((now - last)) -ge "$BACKUP_TEST_INTERVAL" ]
 }
 
-log "Backup sidecar starting: interval=${BACKUP_INTERVAL}s retention=${BACKUP_RETENTION} test-interval=${BACKUP_TEST_INTERVAL}s dir=$BACKUP_DIR"
+log "Backup sidecar starting: interval=${BACKUP_INTERVAL}s check-interval=${BACKUP_CHECK_INTERVAL}s retention=${BACKUP_RETENTION} test-interval=${BACKUP_TEST_INTERVAL}s dir=$BACKUP_DIR"
 log "Offsite remote: ${BACKUP_RCLONE_REMOTE:-<none configured>}"
 mkdir -p "$BACKUP_DIR"
 # The bot container runs as a non-root user but must create dumps here too (the
@@ -281,18 +282,23 @@ until pg_isready -q; do
     sleep 10
 done
 
-# Endless loop: backup pass (then restore test when due), then sleep until the next.
+# Scheduler loop: wake every BACKUP_CHECK_INTERVAL seconds and run what is due.
+next_backup_due=0
 while true; do
-    if backup_once; then
-        log "Backup pass completed."
-    else
-        log "Backup pass FAILED — the next attempt is at the next interval."
+    now=$(date -u +%s)
+
+    if [ "$now" -ge "$next_backup_due" ]; then
+        if backup_once; then
+            log "Backup pass completed."
+        else
+            log "Backup pass FAILED — the next attempt is at the next interval."
+        fi
+        next_backup_due=$(( $(date -u +%s) + BACKUP_INTERVAL ))
     fi
 
     if restore_test_due; then
         run_restore_test || true
     fi
 
-    log "Sleeping ${BACKUP_INTERVAL}s until the next backup."
-    sleep "$BACKUP_INTERVAL"
+    sleep "$BACKUP_CHECK_INTERVAL"
 done

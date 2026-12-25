@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The sidecar script under test, exercised end-to-end by TestBackupSidecar. -->
+    <Content Include="..\scripts\backup\run-backup.sh" Link="run-backup.sh" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
   </ItemGroup>
 

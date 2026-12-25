@@ -407,7 +407,7 @@ Tests: `TestLlm.cs` — fake `ILlmClient`, no network: prompt assembly (trust-ru
    deliberately excluded.
 ```
 
-**Backup status file**: the sidecar writes `backups/.backup-status` (last successful backup, validation, restore test) into the shared volume — the only channel between sidecar and bot; seeded on sidecar startup, and a never-recorded restore test gets the interval-plus-grace window so restarts cannot trip false alerts.
+**Backup status file**: the sidecar writes `backups/.backup-status` (last successful backup, validation, restore test) into the shared volume — the only channel between sidecar and bot; seeded on sidecar startup, and a never-recorded restore test gets the interval-plus-grace window so restarts cannot trip false alerts. The sidecar's scheduler wakes every `BACKUP_CHECK_INTERVAL` (default 60 s, §5.2) and checks the restore-test due time on every wake, so a due test starts well inside the 60-minute grace even when it comes due between backup passes.
 
 Tests: `TestWatchdog.cs` (fakes + `FakeTimeProvider`).
 
@@ -853,7 +853,7 @@ Tests: `TestReactionHighscores.cs` per NFR-38 — fake gateway seam over InMemor
 | Reminders (§3.14) | `Reminders:MinRecurrenceMinutes` (10), `MaxRecurring` (5; `0` disables `every`) | Absent/invalid → defaults. |
 | Quote of the day (§3.17) | `QuoteOfTheDay:MinIntervalMinutes` (1) | Deployment-level interval floor. |
 | Slash surface (§3.15) | `SlashCommands:Enabled` (false) | Pagination buttons (§3.19) are always active. |
-| Backups (§5.2) | `Backups:Directory` | In-bot backup commands only; scheduling itself is compose-side env (`BACKUP_INTERVAL` 24 h, `BACKUP_RETENTION` 7, `BACKUP_TEST_INTERVAL` 30 d, `BACKUP_RCLONE_REMOTE` + S3 credentials). |
+| Backups (§5.2) | `Backups:Directory` | In-bot backup commands only; scheduling itself is compose-side env (`BACKUP_INTERVAL` 24 h, `BACKUP_CHECK_INTERVAL` 60 s scheduler wakes, `BACKUP_RETENTION` 7, `BACKUP_TEST_INTERVAL` 30 d, `BACKUP_RCLONE_REMOTE` + S3 credentials). |
 | LLM (§3.12) | All `Llm:*` keys — full settings table in §3.12 | Compose `.env`: `LLM_API_KEY`, `LLM_PERSONA`, `LLM_PRESENCE_UPDATES_ENABLED`, `LLM_PRESENCE_INTERVAL_MINUTES`, `LLM_CHAT_CONTEXT_MAX_MESSAGES`, `LLM_CHAT_CONTEXT_MAX_CHARACTERS`, `LLM_CHAT_CONTEXT_MAX_AGE_HOURS`, `LLM_BIO_UPDATES_ENABLED`, `LLM_BIO_INTERVAL_MINUTES`, `LLM_DAILY_REQUEST_BUDGET` (mapped to `Llm__*`; absent/invalid → defaults, absent key → features inactive). Runtime persona overrides (`!persona global`, `!persona server`) beat the `Llm:Persona` config seed; the chat-context opt-in and channel allowlist are runtime-only (`!llmcontext on`, `!llmchannels` per guild), not env. |
 | Context pipeline **(planned)** (§3.20) | `Llm:Triggers:<Name>:Enabled` (true), `Llm:Collectors:<Name>:Enabled` (true); guild-scoped opt-ins and cadence bounds via `GuildSetting`/config | One key per registered trigger/collector name. |
 | LLM chat participation (§3.21) | `Llm:Chat:*` — full tables in §3.21: `CheckIntervalMinutes` (15), the probabilities/boosts, activity window/burst, hard bounds, `ContextMessages` (5), `DefaultDailyReplyCap` (20) | Compose `.env`: `LLM_CHAT_*` mapped to `Llm__Chat__*`; absent/invalid → defaults. Per-guild opt-in/cap/keywords/knob-overrides are runtime-only (`!llmreply`, `!llmreplycap`, `!llmkeywords`, `!llmkeywordadd`, `!llmkeywordremove`, `!llmparticipation`), not env. |
@@ -902,7 +902,7 @@ One-time server prep: `hambot-deploy` user in the docker group, clone at `/opt/h
 
 ### 5.2 Database backups
 
-**Sidecar loop** (`scripts/backup/run-backup.sh`): `pg_dump -Fc` → `backups` volume → validate (`pg_restore --list` + size floor; invalid dump deleted, counts for nothing) → prune beyond retention (only after a good dump) → rclone offsite push when configured (failed push is logged, harmless) → write `.backup-status` → sleep. Every `BACKUP_TEST_INTERVAL` (default monthly, and immediately on a fresh deployment): restore the newest dump into a scratch database, verify, drop, record. Runs even while the bot is down; credentials only from `.env`.
+**Sidecar loop** (`scripts/backup/run-backup.sh`): a scheduler that wakes every `BACKUP_CHECK_INTERVAL` (default 60 s) and runs whatever is due. A backup pass — `pg_dump -Fc` → `backups` volume → validate (`pg_restore --list` + size floor; invalid dump deleted, counts for nothing) → prune beyond retention (only after a good dump) → rclone offsite push when configured (failed push is logged, harmless) → write `.backup-status` — runs when `BACKUP_INTERVAL` (default 24 h) has elapsed since the last attempt, with the first pass immediate on startup. The restore-test due check runs on **every wake, independent of the backup schedule**: every `BACKUP_TEST_INTERVAL` (default monthly, and immediately on a fresh deployment) the newest dump is restored into a scratch database, verified, dropped, and recorded. Backup and restore test execute sequentially in the single loop, never concurrently, and a due restore test starts within one check interval — well inside the watchdog's restore-test grace window (§3.13), so a sidecar restart can no longer sleep through a due test. Runs even while the bot is down; credentials only from `.env`.
 
 **Restore** — `scripts/restore-backup.sh <dump-file>` is authoritative: stop bot → recreate database → `pg_restore` → restart → verify startup lines.
 
