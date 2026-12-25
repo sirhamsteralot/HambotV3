@@ -1,11 +1,6 @@
 // Jenkins CI/CD pipeline for HambotV2.
 //
-// Point the Jenkins job at this file ("Pipeline script from SCM") so the pipeline
-// stays in sync with the solution structure instead of a job-local script.
-//
-// Requirements:
-//   - the Jenkins agent needs the .NET 10 SDK (10.0.x) on its PATH,
-//   - the "SSH Agent" plugin must be installed for the Deploy stage.
+// Point the Jenkins job at this file ("Pipeline script from SCM") 
 
 pipeline {
     agent any
@@ -15,6 +10,9 @@ pipeline {
         PATH = "/opt/dotnet10:${env.PATH}"
         DOTNET_CLI_TELEMETRY_OPTOUT = '1'
         DOTNET_NOLOGO = '1'
+        // Pinned jq for the Test stage's workspace-local install (same
+        // version as the security pipelines, docs/jenkins-cicd.md §10/§11).
+        JQ_VERSION = '1.7.1'
 
         // Auto-deploy target (design §5.1). Jenkins reaches the
         // host over SSH; fill these in once per Jenkins install. The deploy
@@ -44,7 +42,28 @@ pipeline {
 
         stage('Test') {
             steps {
-                sh 'dotnet test HambotV2.sln --configuration Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults'
+                // The backup-sidecar tests (BotTests.TestBackupSidecar) execute
+                // scripts/backup/run-backup.sh under bash, which needs jq on
+                // PATH — the same jq the sidecar image installs
+                // (scripts/backup/Dockerfile). An agent without jq gets the
+                // pinned workspace-local binary, the same pattern as the
+                // security pipelines; a failed download fails the stage
+                // instead of silently skipping those tests.
+                sh '''
+                    if ! command -v jq >/dev/null 2>&1; then
+                        mkdir -p "$WORKSPACE/.tools"
+                        case "$(uname -m)" in
+                            x86_64) arch=amd64 ;;
+                            aarch64|arm64) arch=arm64 ;;
+                            *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
+                        esac
+                        curl -sfL -o "$WORKSPACE/.tools/jq" "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-$arch"
+                        chmod +x "$WORKSPACE/.tools/jq"
+                        export PATH="$WORKSPACE/.tools:$PATH"
+                    fi
+                    jq --version
+                    dotnet test HambotV2.sln --configuration Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
+                '''
             }
         }
 

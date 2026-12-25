@@ -39,8 +39,9 @@ namespace BotTests
             _harness = new SidecarHarness(T0, FindOnPath("date")!);
         }
 
+
         [TestCleanup]
-        public void TearDown() => _harness.Dispose();
+        public void TearDown() => _harness?.Dispose();
 
         [TestMethod]
         public void Restore_Test_Becoming_Due_Mid_Interval_Starts_At_The_Next_Scheduler_Wake()

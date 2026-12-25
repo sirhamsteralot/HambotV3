@@ -7,7 +7,7 @@ How to wire this repository to Jenkins so every push is built and tested, and ve
 | Stage | Runs on | What happens |
 |---|---|---|
 | **Build** | every build | `dotnet build HambotV2.sln --configuration Release /warnaserror:nullable` |
-| **Test** | every build | `dotnet test HambotV2.sln --no-build` (TRX to `TestResults/`); no database, token, or Docker needed |
+| **Test** | every build | `dotnet test HambotV2.sln --no-build` (TRX to `TestResults/`); no database, token, or Docker needed. Installs a pinned jq into `$WORKSPACE/.tools` when the agent lacks one — the backup-sidecar tests run `scripts/backup/run-backup.sh`, which needs bash, jq, and date on PATH |
 | **Deploy** | version tags only | SSH to the production host, check out the exact built commit in the deploy clone, run [`scripts/deploy.sh`](../scripts/deploy.sh) |
 
 Safety properties: a failed build/test never deploys; `deploy.sh` builds the new image *before* replacing containers, verifies the startup lines (`Database migrations applied successfully`, `Discord gateway connection established.`, `Bot version: <version>` matching tag + commit), and rolls back to the previous image if they don't appear; secrets never pass through Jenkins (the server's gitignored `.env` is read by Compose there).
@@ -45,6 +45,8 @@ If `authorized_keys` is missing, sshd falls through to password auth and Jenkins
 ### 3. Install the .NET 10 SDK on the agent
 
 The Jenkinsfile expects `DOTNET_ROOT = '/opt/dotnet10'` (and that on `PATH`) — install there, symlink, or edit the `environment` block. Verify: `/opt/dotnet10/dotnet --version` → `10.0.x`.
+
+The agent also needs `bash` and `date` on PATH for the backup-sidecar tests (`BotTests.TestBackupSidecar`); `jq` is installed workspace-local by the Test stage itself when missing (pinned `JQ_VERSION`, same pattern as §10/§11) — a download failure fails the stage rather than silently skipping those tests. Without the prerequisites the sidecar tests report as skipped (inconclusive), never as failures.
 
 ### 4. Install Jenkins plugins
 
