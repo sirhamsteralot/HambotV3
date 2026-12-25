@@ -12,7 +12,7 @@ flowchart LR
     DC <--> BOT["HambotV2 — .NET 10 generic host<br/>DiscordClient + hosted loops + command pipeline (§2, §3)"]
     OA["operator agent"] -->|"MCP tools, opt-in, bearer key, §3.11"| BOT
     BOT -->|"EF Core / Npgsql"| DB[("PostgreSQL 17 — db-data volume")]
-    BOT -->|"pg_dump / pg_restore"| BS["backup sidecar — backups volume + .backup-status"]
+    BOT -->|"on-demand backup/restore requests via .requests/ files (§5.2)"| BS["backup sidecar — backups volume + .backup-status"]
     BS -->|"offsite via rclone (optional); writes .backup-status (§5.2)"| OFF[("offsite storage")]
 ```
 
@@ -442,7 +442,7 @@ flowchart TD
     W --> NP["NotificationPublisher → notification channel (BotSetting key, runtime override !notifychannel,<br/>config Notifications:ChannelId) AND DM to the configured bot owner; without an owner, log only<br/>rate-limited (Notifications:MaxPostsPerMinute default 5); identical consecutive messages collapsed;<br/>a failed post never affects the originating feature; also carries command failures,<br/>retry-exhausted reminders, maintenance/restore outcomes"]
 ```
 
-**Backup status file**: the sidecar writes `backups/.backup-status` (last successful backup, validation, restore test) into the shared volume — the only channel between sidecar and bot; seeded on sidecar startup, and a never-recorded restore test gets the interval-plus-grace window so restarts cannot trip false alerts. The sidecar's scheduler wakes every `BACKUP_CHECK_INTERVAL` (default 60 s, §5.2) and checks the restore-test due time on every wake.
+**Backup status file**: the sidecar writes `backups/.backup-status` (last successful backup, validation, restore test) into the shared volume — one of two sidecar↔bot channels (the other is the `.requests/` request/result files, §5.2) — seeded on sidecar startup, and a never-recorded restore test gets the interval-plus-grace window so restarts cannot trip false alerts. The sidecar's scheduler wakes every `BACKUP_CHECK_INTERVAL` (default 60 s, §5.2) and checks the restore-test due time on every wake.
 
 Tests: `TestWatchdog.cs` (fakes + `FakeTimeProvider`).
 
@@ -788,14 +788,14 @@ Absent/invalid values fall back to the defaults below, except secret keys, which
 | Area | Keys (defaults) | Notes |
 |---|---|---|
 | Core (`appsettings.json`, committed) | `BotConfiguration:BotName`, `LogFormat`, `CommandIdentifier` (`!`), `CooldownSecondsByTier` (missing tiers default 3 s; `0` disables; invalid = absent), `Serilog` (console + daily `logs/` file), optional `Presence`/`Bio` (§3.10) | Required keys validated at startup (`ConfigurationValidator`); missing → critical log + non-zero exit. |
-| Secrets (`HambotV2/appsecrets.json`, gitignored) | `Secrets:BotToken`, `ConnectionStrings:DefaultConnection`, optional `Mcp` and `Llm` (`Llm:ApiKey`, §3.12) | Env vars take precedence; the file is `.dockerignore`d, so images are secret-free. |
+| Secrets (`HambotV2/appsecrets.json`, gitignored) | `Secrets:BotToken`, `ConnectionStrings:DefaultConnection`, optional `Mcp` and `Llm` (`Llm:ApiKey`, §3.12) | Env vars take precedence; the file is `.dockerignore`d and excluded from build/publish output in the csproj (the Worker SDK otherwise copies every `.json` into `bin/` and publish directories), so images and outputs are secret-free. |
 | Permissions | `Permissions:BotOwnerDiscordId` (`BOT_OWNER_DISCORD_ID`) | Optional; tier 4 in every guild. |
 | MCP (§3.11) | `Mcp:Enabled` (false), `Mcp:ListenUri` (`http://0.0.0.0:2525`), `Mcp:ApiKey` (required when enabled) | Compose: `MCP_ENABLED`/`MCP_API_KEY`/`MCP_LISTEN_URI`, port loopback-only. |
 | Watchdog / notifications (§3.13) | `Watchdog:CheckIntervalMinutes` (5), `GatewayDownAlertMinutes` (10), `ReAlertMinutes` (60), `OverdueGraceMinutes` (60); `Notifications:ChannelId`, `MaxPostsPerMinute` (5) | Compose: `WATCHDOG_*`, `NOTIFY_CHANNEL_ID`. |
 | Reminders (§3.14) | `Reminders:MinRecurrenceMinutes` (10), `MaxRecurring` (5; `0` disables `every`) | — |
 | Quote of the day (§3.17) | `QuoteOfTheDay:MinIntervalMinutes` (1) | Deployment-level interval floor. |
 | Slash surface (§3.15) | `SlashCommands:Enabled` (false) | Pagination buttons (§3.19) are always active. |
-| Backups (§5.2) | `Backups:Directory` | In-bot backup commands only; scheduling itself is compose-side env (`BACKUP_INTERVAL` 24 h, `BACKUP_CHECK_INTERVAL` 60 s, `BACKUP_RETENTION` 7, `BACKUP_TEST_INTERVAL` 30 d, `BACKUP_RCLONE_REMOTE` + S3 credentials). |
+| Backups (§5.2) | `Backups:Directory`, `Backups:RequestTimeoutSeconds` (300) | Directory holds the sidecar's dumps, the status file, and the `.requests/` delegation files; scheduling itself is compose-side env (`BACKUP_INTERVAL` 24 h, `BACKUP_CHECK_INTERVAL` 60 s, `BACKUP_RETENTION` 7, `BACKUP_TEST_INTERVAL` 30 d, `BACKUP_REQUEST_MAX_AGE_MINUTES` 30, `BACKUP_RCLONE_REMOTE` + S3 credentials). |
 | LLM (§3.12) | All `Llm:*` keys — full table in §3.12 | Compose `.env`: `LLM_API_KEY`, `LLM_PERSONA`, `LLM_PRESENCE_UPDATES_ENABLED`, `LLM_PRESENCE_INTERVAL_MINUTES`, `LLM_CHAT_CONTEXT_MAX_MESSAGES`, `LLM_CHAT_CONTEXT_MAX_CHARACTERS`, `LLM_CHAT_CONTEXT_MAX_AGE_HOURS`, `LLM_BIO_UPDATES_ENABLED`, `LLM_BIO_INTERVAL_MINUTES`, `LLM_DAILY_REQUEST_BUDGET` (mapped to `Llm__*`). Runtime persona/model overrides (`!persona`, `!model`) beat the config values; the chat-context opt-in and channel allowlist are runtime-only (`!llmcontext`, `!llmchannels`). |
 | LLM chat participation (§3.21) | `Llm:Chat:CheckIntervalMinutes` (15), `MentionProbability` (0.6), `KeywordProbability` (0.4), `PeriodicProbability` (0.08), `MaxProbability` (0.9), `QuestionBoost` (1.5), `AuthorRotationMinutes` (60), `AuthorRotationFactor` (0.5), `ActivityWindowMinutes` (60), `BurstMessages` (5), `BurstWindowMinutes` (2), `MinMessagesBetweenReplies` (10), `MinMinutesBetweenReplies` (30), `ChannelCooldownMinutes` (10), `ContextMessages` (5), `DefaultDailyReplyCap` (20), `Model` (absent → global chain) | Compose `.env`: `LLM_CHAT_*` → `Llm__Chat__*`. Per-guild opt-in/cap/keywords/knob-overrides are runtime-only (`!llmreply`, `!llmreplycap`, `!llmkeywords`, `!llmkeywordadd`, `!llmkeywordremove`, `!llmparticipation`). |
 | Context pipeline (§3.20) | `Llm:Triggers:<Name>:Enabled` (true), `Llm:Collectors:<Name>:Enabled` (true) | One key per registered trigger/collector name. |
@@ -805,14 +805,14 @@ Absent/invalid values fall back to the defaults below, except secret keys, which
 
 ## 5. Deployment
 
-Containerized via `HambotV2/Dockerfile` (multi-stage .NET 10 build → runtime-only image on the ASP.NET Core base — required by the in-process MCP endpoint — plus `postgresql-client-17` for the in-bot backup commands). Build context is the repo root; the image is secret-free.
+Containerized via `HambotV2/Dockerfile` (multi-stage .NET 10 build → runtime-only image on the ASP.NET Core base — required by the in-process MCP endpoint). The bot image carries no pg tools: on-demand backup/restore work is delegated to the sidecar (§5.2). Build context is the repo root; the image is secret-free.
 
 ```mermaid
 flowchart TD
     subgraph COMP["docker-compose.yml"]
         DB["db — postgres:17, healthcheck, db-data volume"]
         BOT["bot — waits for db healthy; env secrets from .env; MCP port published loopback-only;<br/>mounts the shared backups volume"]
-        BKP["backup — sidecar (scripts/backup/: postgres:17-alpine + rclone) on the backups volume<br/>(chmod 1777) → writes dumps + .backup-status"]
+        BKP["backup — sidecar (scripts/backup/: postgres:17-alpine + rclone) on the backups volume,<br/>loop runs as the unprivileged backup user; volume root group read-only for the bot,<br/>only .requests/ group-writable → writes dumps + .backup-status, answers the bot's requests"]
     end
     DB -->|"healthy"| BOT
     BOT ---|"shared backups volume"| BKP
@@ -834,18 +834,20 @@ flowchart TD
     PUSH["push"] --> BUILD["Jenkinsfile: Build (Release, warnings as errors)"] --> TEST["Test (dotnet test, TRX archived)"]
     TEST --> TAG{"tag v&lt;major.minor.patch&gt;?"}
     TAG -->|"no"| STOP["stop (never deploy)"]
-    TAG -->|"yes"| DEPLOY["Deploy: SSH to server → scripts/deploy.sh — snapshot running image (rollback point) → pull base images,<br/>build new image before touching containers → swap only changed containers (secrets only from the server's<br/>gitignored .env) → poll startup lines ('Database migrations applied successfully', 'Discord gateway connection<br/>established.', 'Bot version: &lt;expected&gt;') → rollback + non-zero exit if absent; else prune dangling images, write .deploy-info"]
+    TAG -->|"yes"| DEPLOY["Deploy: SSH to server → scripts/deploy.sh — snapshot running image (rollback point) → pull base images,<br/>build new image before touching containers → safety dump of the live database (.deploy-safety/, newest 3 kept)<br/>→ swap only changed containers (secrets only from the server's gitignored .env) → poll startup lines<br/>('Database migrations applied successfully', 'Discord gateway connection established.', 'Bot version: &lt;expected&gt;')<br/>→ on failure: restore the safety dump, roll back the image, non-zero exit; else prune dangling images, write .deploy-info"]
 ```
 
 One-time server prep: `hambot-deploy` user in the docker group, clone at `/opt/hambotv2`, `.env` filled there (the pipeline never touches it), SSH key credential in Jenkins (`DEPLOY_HOST/USER/DIR/CREDENTIAL`, SSH Agent plugin). Full guide: [`jenkins-cicd.md`](jenkins-cicd.md).
 
 ### 5.2 Database backups
 
-**Sidecar loop** (`scripts/backup/run-backup.sh`): a scheduler that wakes every `BACKUP_CHECK_INTERVAL` (default 60 s) and runs whatever is due. A backup pass — `pg_dump -Fc` → `backups` volume → validate (`pg_restore --list` + size floor; invalid dump deleted, counts for nothing) → prune beyond retention (only after a good dump) → rclone offsite push when configured (failed push is logged, harmless) → write `.backup-status` — runs when `BACKUP_INTERVAL` (default 24 h) has elapsed since the last attempt, with the first pass immediate on startup. The restore-test due check runs on **every wake, independent of the backup schedule**: every `BACKUP_TEST_INTERVAL` (default monthly, and immediately on a fresh deployment) the newest dump is restored into a scratch database, verified, dropped, and recorded. Backup and restore test execute sequentially in the single loop, never concurrently. Runs even while the bot is down; credentials only from `.env`.
+**Sidecar loop** (`scripts/backup/run-backup.sh`): a scheduler that wakes every `BACKUP_CHECK_INTERVAL` (default 60 s) and runs whatever is due. A backup pass — `pg_dump -Fc` → `backups` volume → validate (`pg_restore --list` + size floor; invalid dump deleted, counts for nothing) → prune beyond retention (only after a good dump) → rclone offsite push when configured (failed push is logged, harmless) → write `.backup-status` — runs when `BACKUP_INTERVAL` (default 24 h) has elapsed since the last attempt, with the first pass immediate on startup. The restore-test due check runs on **every wake, independent of the backup schedule**: every `BACKUP_TEST_INTERVAL` (default monthly, and immediately on a fresh deployment) the newest dump is restored into a scratch database, verified, dropped, and recorded. Backup and restore test execute sequentially in the single loop, never concurrently. Runs even while the bot is down; credentials only from `.env`. Each wake first expires stale request files (`.req` older than `BACKUP_REQUEST_MAX_AGE_MINUTES`, default 30 min, never execute) and then processes the bot's on-demand requests from `.requests/` (below). Dumps are written to a `mktemp` name and renamed into place, and same-second names get a `-2` suffix — a planted symlink is replaced, never followed; published files (status, results) are group-readable so the bot can read them. The loop runs as the unprivileged `backup` user (the image entrypoint fixes volume ownership, then drops via `su-exec`); the bot image joins the same `backup` group (gid 2000): the volume root is `2750 backup:backup` (the bot may list/stat dumps and read the status file, nothing more) and only `.requests/` is `2770` group-writable.
 
-**Restore** — `scripts/restore-backup.sh <dump-file>` is authoritative: stop bot → recreate database → `pg_restore` → restart → verify startup lines.
+**Restore lock** — `.restore-lock` (a directory; `mkdir` is atomic) on the backups volume: while it exists the sidecar loop idles completely — no requests, no scheduled work — so nothing dumps, prunes, or pushes a half-restored database. Every restore takes it: the host script (`docker compose exec backup mkdir/rmdir`) and the sidecar itself around a delegated restore. A lock left behind by a crashed restore is stale; the host script's failure message says how to clear it.
 
-**In-bot commands** (`Commands/BackupCommands/`, all tier 4, DM-usable; runtime image carries pg tools): `!backup` (on-demand dump + name/size reply), `!backups` (newest first, ≤ 10), `!restorebackup <name>` → confirm. `ProcessBackupManager` (behind `IBackupManager`) converts the Npgsql connection string to a `postgresql://` URI. A restore enters **maintenance mode** (FR-98): a singleton flag that declines every other command (and MCP `run_command`) and pauses the delivery engine and quote-of-the-day loop so nothing is marked failed; pooled connections cleared before, guild-settings cache invalidated after.
+**Restore** — `scripts/restore-backup.sh <dump-file>` is authoritative: validate the dump's catalog → take the restore lock → safety dump of the live database → stop bot → recreate database → `pg_restore` → restart → verify startup lines. Any failure after the drop re-restores the safety dump (drop, recreate, `pg_restore`) and starts the stack again; the safety dump is deleted on success and kept (path printed) if even that fails.
+
+**In-bot commands** (`Commands/BackupCommands/`, all tier 4, DM-usable): `!backup` (on-demand dump + name/size reply), `!backups` (newest first, ≤ 10), `!restorebackup <name>` → confirm. `SidecarBackupManager` (behind `IBackupManager`) delegates the work to the sidecar over request files: the bot writes `.requests/<id>.req` (temp name + rename), the sidecar executes at its next wake and writes `<id>.result`, which the bot polls until `Backups:RequestTimeoutSeconds` (default 300 s); a timeout leaves the request for the sidecar's expiry sweep. The bot never runs pg tools, so no database credential appears in a process argument, and the dump/restore logic exists only in the sidecar script. A restore enters **maintenance mode** (FR-98): a singleton flag whose entry is atomic (`Interlocked.CompareExchange` — a second concurrent restore is refused with an in-channel reply) that declines every other command (and MCP `run_command`) and pauses the delivery engine and quote-of-the-day loop so nothing is marked failed; pooled connections cleared before, guild-settings cache invalidated after. The delegated restore validates the dump's catalog first and runs `pg_restore --clean --if-exists --exit-on-error` (`--clean` cannot combine with `--single-transaction`; a mid-restore failure can leave partial state — the bot says so and the host script is the recovery path).
 
 ### 5.3 Weekly dependency security scan
 

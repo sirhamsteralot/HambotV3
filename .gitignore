@@ -381,6 +381,9 @@ FodyWeavers.xsd
 # Written on the server by the deploy script (commit/build traceability)
 /.deploy-info
 
+# Pre-deploy safety dumps written on the server by the deploy script
+/.deploy-safety/
+
 # Sandbox intake/state
 # Agent-box credential file (loaded by compose, never committed)
 /sandbox/agent/.env

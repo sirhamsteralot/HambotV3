@@ -1,77 +1,66 @@
-using System.Diagnostics;
-using Npgsql;
+using System.Text.Json;
 
 namespace HambotV2.Backups
 {
     internal sealed record BackupInfo(string Name, DateTimeOffset Timestamp, long SizeBytes);
 
-    /// <summary>Backup management over the shared backup volume (on-demand dumps land next to the scheduled ones); the implementation shells out to pg_dump/pg_restore, so unit tests fake this interface.</summary>
+    /// <summary>Backup management over the shared volume. On-demand work is delegated to the sidecar (design §5.2); tests fake this interface.</summary>
     internal interface IBackupManager
     {
-        /// <summary>Creates a timestamped custom-format dump (<c>pg_dump -Fc</c>) in the shared directory like the scheduled backups, validates it (restore-catalog listing + size floor), and returns its name and size; throws on failure and removes an invalid dump.</summary>
+        /// <summary>Asks the sidecar for a dump like the scheduled ones. Throws on failure or timeout.</summary>
         Task<BackupInfo> CreateBackupAsync(CancellationToken cancellationToken = default);
 
         /// <summary>The dump files in the shared directory, newest first.</summary>
         IReadOnlyList<BackupInfo> ListBackups();
 
-        /// <summary>Restores the named dump into the live database (<c>pg_restore --clean --if-exists</c>, dropping existing objects); throws on any failure.</summary>
+        /// <summary>Asks the sidecar to restore the named dump. Throws on failure or timeout.</summary>
         Task RestoreBackupAsync(string name, CancellationToken cancellationToken = default);
     }
 
-    /// <summary>Runs pg_dump/pg_restore in-process against the shared backup volume — the runtime image installs postgresql-client and compose mounts the sidecar's `backups` volume into the bot.</summary>
-    internal sealed class ProcessBackupManager : IBackupManager
+    /// <summary>
+    /// Delegates on-demand work to the sidecar over request files in .requests/ (design §5.2).
+    /// The bot runs no pg tools. The sidecar answers at its next wake; this polls the result
+    /// file until the configured timeout.
+    /// </summary>
+    internal sealed class SidecarBackupManager : IBackupManager
     {
-        /// <summary>Minimum size a valid dump must reach (matches the sidecar's size-floor default).</summary>
-        internal const long MinimumDumpSizeBytes = 1024;
-
         internal const string DumpFilePrefix = "hambotv2-";
         internal const string DumpFileSuffix = ".dump";
+        internal const string RequestsDirectoryName = ".requests";
+        internal const int DefaultRequestTimeoutSeconds = 300;
+
+        private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+        private static readonly JsonSerializerOptions ResultJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
         private readonly string _backupDirectory;
-        private readonly string _postgresUri;
-        private readonly ILogger<ProcessBackupManager> _logger;
+        private readonly string _requestsDirectory;
+        private readonly TimeSpan _requestTimeout;
+        private readonly ILogger<SidecarBackupManager> _logger;
 
-        public ProcessBackupManager(IConfiguration configuration, ILogger<ProcessBackupManager> logger)
+        public SidecarBackupManager(IConfiguration configuration, ILogger<SidecarBackupManager> logger)
         {
             _backupDirectory = configuration["Backups:Directory"] ?? "backups";
-            _postgresUri = BuildPostgresUri(configuration.GetConnectionString("DefaultConnection") ?? string.Empty);
+            _requestsDirectory = Path.Combine(_backupDirectory, RequestsDirectoryName);
+            _requestTimeout = TimeSpan.FromSeconds(ReadRequestTimeoutSeconds(configuration));
             _logger = logger;
         }
 
-        /// <summary>The bot's Npgsql connection string is not valid libpq syntax, so the pg tools get an equivalent connection URI with user, password, and database name percent-encoded.</summary>
-        internal static string BuildPostgresUri(string connectionString)
+        private static int ReadRequestTimeoutSeconds(IConfiguration configuration)
         {
-            var connection = new NpgsqlConnectionStringBuilder(connectionString);
-            string credentials = string.IsNullOrEmpty(connection.Username)
-                ? string.Empty
-                : $"{Uri.EscapeDataString(connection.Username)}:{Uri.EscapeDataString(connection.Password ?? string.Empty)}@";
-            return $"postgresql://{credentials}{connection.Host}:{connection.Port}/{Uri.EscapeDataString(connection.Database ?? string.Empty)}";
+            string? raw = configuration["Backups:RequestTimeoutSeconds"];
+            return int.TryParse(raw, out int parsed) && parsed > 0 ? parsed : DefaultRequestTimeoutSeconds;
         }
 
         public async Task<BackupInfo> CreateBackupAsync(CancellationToken cancellationToken = default)
         {
-            Directory.CreateDirectory(_backupDirectory);
-
-            var timestamp = DateTimeOffset.UtcNow;
-            string fileName = $"{DumpFilePrefix}{timestamp:yyyyMMdd-HHmmss}{DumpFileSuffix}";
-            string path = Path.Combine(_backupDirectory, fileName);
-
-            // The pg tools take the connection as a URI (see BuildPostgresUri) with --dbname.
-            await RunAsync("pg_dump",
-                new[] { "--format=custom", $"--file={fileName}", $"--dbname={_postgresUri}" },
-                cancellationToken);
-
-            long size = new FileInfo(path).Length;
-            if (size < MinimumDumpSizeBytes || !await CanListRestoreCatalogAsync(path, cancellationToken))
-            {
-                // A failed dump is removed so it never shows up in !backups or the retention window as if it were good.
-                TryDelete(path);
-                _logger.LogError("The on-demand backup {BackupName} failed validation (restore catalog or size floor; size {SizeBytes} bytes).", fileName, size);
-                throw new InvalidOperationException("The created dump failed validation (restore catalog or size floor).");
-            }
-
-            _logger.LogInformation("On-demand backup created: {BackupName} ({SizeBytes} bytes)", fileName, size);
-            return new BackupInfo(fileName, timestamp, size);
+            string id = Guid.NewGuid().ToString("N");
+            await WriteRequestAsync(id, new { operation = "backup" }, cancellationToken);
+            BackupResult result = await AwaitResultAsync(id, cancellationToken);
+            if (!result.Ok)
+                throw new InvalidOperationException(result.Message);
+            if (result.BackupName is null)
+                throw new InvalidOperationException("The sidecar reported a successful backup without a name.");
+            return new BackupInfo(result.BackupName, result.Timestamp ?? DateTimeOffset.UtcNow, result.SizeBytes);
         }
 
         public IReadOnlyList<BackupInfo> ListBackups()
@@ -91,29 +80,49 @@ namespace HambotV2.Backups
 
         public async Task RestoreBackupAsync(string name, CancellationToken cancellationToken = default)
         {
-            string path = Path.Combine(_backupDirectory, name);
-            if (!File.Exists(path))
-                throw new FileNotFoundException($"No backup named '{name}' exists.", path);
-
-            // --clean --if-exists drops existing objects before restoring, so the restored database matches the dump.
-            await RunAsync("pg_restore",
-                new[] { "--clean", "--if-exists", $"--dbname={_postgresUri}", path },
-                cancellationToken);
-
-            _logger.LogInformation("Backup {BackupName} restored into the live database", name);
+            string id = Guid.NewGuid().ToString("N");
+            await WriteRequestAsync(id, new { operation = "restore", name }, cancellationToken);
+            BackupResult result = await AwaitResultAsync(id, cancellationToken);
+            if (!result.Ok)
+                throw new InvalidOperationException(result.Message);
         }
 
-        private async Task<bool> CanListRestoreCatalogAsync(string path, CancellationToken cancellationToken)
+        // Temp name + rename: the sidecar never reads a half-written file.
+        private async Task WriteRequestAsync<T>(string id, T request, CancellationToken cancellationToken)
         {
+            Directory.CreateDirectory(_requestsDirectory);
+            string finalPath = Path.Combine(_requestsDirectory, $"{id}.req");
+            string tempPath = Path.Combine(_requestsDirectory, $".{id}.tmp");
+            await File.WriteAllTextAsync(tempPath, JsonSerializer.Serialize(request), cancellationToken);
+            File.Move(tempPath, finalPath);
+        }
+
+        private async Task<BackupResult> AwaitResultAsync(string id, CancellationToken cancellationToken)
+        {
+            string resultPath = Path.Combine(_requestsDirectory, $"{id}.result");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(_requestTimeout);
             try
             {
-                await RunAsync("pg_restore", new[] { "--list", path }, cancellationToken);
-                return true;
+                while (true)
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    if (File.Exists(resultPath))
+                    {
+                        // The sidecar publishes results by rename, so a visible file is complete.
+                        string json = await File.ReadAllTextAsync(resultPath, timeout.Token);
+                        TryDelete(resultPath);
+                        return JsonSerializer.Deserialize<BackupResult>(json, ResultJsonOptions)
+                            ?? throw new InvalidOperationException("The sidecar's result file could not be read.");
+                    }
+                    await Task.Delay(PollInterval, timeout.Token);
+                }
             }
-            catch (Exception ex)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Restore-catalog listing failed for {BackupName}", Path.GetFileName(path));
-                return false;
+                throw new TimeoutException(
+                    $"The backup sidecar did not answer within {_requestTimeout.TotalSeconds:0} seconds; " +
+                    "the request may still complete — check !backups and the sidecar logs.");
             }
         }
 
@@ -125,39 +134,12 @@ namespace HambotV2.Backups
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not remove the invalid dump {BackupName}", Path.GetFileName(path));
+                _logger.LogWarning(ex, "Could not remove the sidecar result file {ResultFile}.", Path.GetFileName(path));
             }
         }
 
-        /// <summary>Runs a pg tool in the backup directory; a non-zero exit code throws.</summary>
-        private async Task RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                WorkingDirectory = _backupDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            foreach (string argument in arguments)
-                startInfo.ArgumentList.Add(argument);
-
-            using var process = Process.Start(startInfo);
-            if (process is null)
-                throw new InvalidOperationException($"Could not start {fileName}.");
-
-            string stderr = await process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-
-            if (process.ExitCode != 0)
-            {
-                // The commands reply generically in Discord, so this log line is where the actual pg tool error lands.
-                _logger.LogError("{Tool} failed with exit code {ExitCode}: {Error}", fileName, process.ExitCode, stderr.Trim());
-                throw new InvalidOperationException($"{fileName} failed (exit {process.ExitCode}): {stderr.Trim()}");
-            }
-        }
+        /// <summary>The result file the sidecar writes for a request (<c>.requests/&lt;id&gt;.result</c>).</summary>
+        internal sealed record BackupResult(bool Ok, string Message, string? BackupName, long SizeBytes, DateTimeOffset? Timestamp);
     }
 
     internal static class BackupSize

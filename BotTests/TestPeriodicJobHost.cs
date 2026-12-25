@@ -120,7 +120,7 @@ namespace BotTests
         public async Task Maintenance_Pauses_The_Run_And_The_Resume_Hook_Fires_Once()
         {
             var job = new CountingJob();
-            job.Maintenance.Enter();
+            job.Maintenance.TryEnter();
             using var stop = new CancellationTokenSource();
             Task loop = job.CreateHost().RunAsync(stop.Token);
 

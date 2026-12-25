@@ -15,6 +15,9 @@
 #     "Bot version:" matching the deployed tag + commit). If they do not appear
 #     in time, the previously running image is restored and the script exits
 #     non-zero, so Jenkins fails the job instead of shipping a broken bot.
+#   - A safety dump of the live database is taken before the swap (newest 3 in
+#     .deploy-safety/). A rollback restores it first, so the old image never runs
+#     against a changed schema.
 #   - On success, images left dangling by the rebuild are pruned so the disk
 #     does not fill up.
 #
@@ -45,10 +48,33 @@ fi
 
 deploy_started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# Initial values for set -u. fail() only runs after step 2 sets these.
+db_user=""
+db_name=""
+safety_dump=""
+
+# Drop and recreate, so the safety dump restores into a clean schema.
+recreate_database() {
+    docker compose exec -T db psql -U "$db_user" -d postgres -v ON_ERROR_STOP=1 \
+        -v dbname="$db_name" -v dbowner="$db_user" <<SQL
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :'dbname' AND pid <> pg_backend_pid();
+DROP DATABASE IF EXISTS :"dbname";
+CREATE DATABASE :"dbname" OWNER :"dbowner";
+SQL
+}
+
 fail() {
     echo "==> Deploy verification FAILED: $1" >&2
     echo "==> Last 100 bot log lines:" >&2
     docker compose logs --tail 100 bot >&2 || true
+    if [ -n "$safety_dump" ] && [ -f "$safety_dump" ]; then
+        echo "==> Restoring the pre-deploy safety dump so the previous image runs against its own schema..." >&2
+        if recreate_database && docker compose exec -T db pg_restore -U "$db_user" --dbname "$db_name" < "$safety_dump"; then
+            echo "==> Safety dump restored: $safety_dump" >&2
+        else
+            echo "==> WARNING: the safety dump could not be restored — the database may be inconsistent. The dump is kept at: $safety_dump" >&2
+        fi
+    fi
     if [ -n "$rollback_image" ]; then
         echo "==> Rolling back to the previously running image" >&2
         docker tag "$rollback_image" "$image_ref"
@@ -85,15 +111,34 @@ echo "==> Expected bot version: $expected_version"
 #    weekly scan (§5.3) reports as fixed.
 docker compose build --pull
 
-# 2. Replace only changed containers. --no-build: exactly the image built above
+# 2. Safety dump before any container is replaced. The new bot applies migrations
+#    on startup, so a rollback must put the pre-deploy data back first. No db yet
+#    (first deploy) or a failed dump degrades to image-only rollback.
+db_user="$(docker compose exec -T db printenv POSTGRES_USER 2>/dev/null || true)"
+db_name="$(docker compose exec -T db printenv POSTGRES_DB 2>/dev/null || true)"
+if [ -n "$db_user" ] && [ -n "$db_name" ]; then
+    mkdir -p .deploy-safety
+    safety_dump=".deploy-safety/pre-deploy-$(date -u +%Y%m%d-%H%M%S)-${commit}.dump"
+    if docker compose exec -T db pg_dump -U "$db_user" --format=custom --dbname "$db_name" > "$safety_dump"; then
+        echo "==> Pre-deploy safety dump taken: $safety_dump"
+        # Keep the newest 3.
+        ls -1t .deploy-safety/pre-deploy-*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
+    else
+        echo "==> WARNING: pre-deploy safety dump failed — rollback will be image-only" >&2
+        rm -f "$safety_dump"
+        safety_dump=""
+    fi
+fi
+
+# 3. Replace only changed containers. --no-build: exactly the image built above
 #    is run. Compose recreates only the bot when its image changed; the db
 #    keeps its data volume, and compose itself waits for its healthcheck
 #    before starting the bot.
 docker compose up -d --no-build
 
-# 3. Verify the deployment actually came up instead of failing silently.
+# 4. Verify the deployment actually came up instead of failing silently.
 
-# 3a. Database healthy (normally instant: it was already running).
+# 4a. Database healthy (normally instant: it was already running).
 db_id="$(docker compose ps -q db)"
 deadline=$((SECONDS + 60))
 while [ "$(docker inspect -f '{{.State.Health.Status}}' "$db_id")" != "healthy" ]; do
@@ -103,7 +148,7 @@ while [ "$(docker inspect -f '{{.State.Health.Status}}' "$db_id")" != "healthy" 
     sleep 3
 done
 
-# 3b. Bot startup lines within 3 minutes, including the version line matching the
+# 4b. Bot startup lines within 3 minutes, including the version line matching the
 #     deployed commit — a mis-versioned build rolls back like any other failure.
 echo "==> Waiting for bot startup lines..."
 deadline=$((SECONDS + 180))
@@ -124,11 +169,11 @@ while :; do
     sleep 5
 done
 
-# 4. Deployment healthy: prune the images left dangling by this rebuild so the
+# 5. Deployment healthy: prune the images left dangling by this rebuild so the
 #    disk does not fill up (dangling only; tagged images are kept).
 docker image prune -f
 
-# 5. Record what is now running (untracked file next to the checkout) so the
+# 6. Record what is now running (untracked file next to the checkout) so the
 #    deployment is traceable alongside the Jenkins build.
 printf 'commit=%s\nversion=%s\nbuild=%s\nbuild_url=%s\ndeployed_at=%s\n' \
     "$commit" "$expected_version" "$build_number" "$build_url" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .deploy-info

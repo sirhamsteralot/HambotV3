@@ -386,7 +386,7 @@ namespace BotTests
         public async Task Maintenance_Mode_Declines_Other_Commands()
         {
             var harness = new PipelineHarness();
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
 
             List<string> replies = await harness.HandleAsync("!hello", BotOwnerId);
 
@@ -398,7 +398,7 @@ namespace BotTests
         public async Task Maintenance_Mode_Exempts_The_Restore_Command()
         {
             var harness = new PipelineHarness();
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
 
             // The registry was built without a backup manager, so the restore command reports "not configured" — but crucially it is not declined by the maintenance gate.
             List<string> replies = await harness.HandleAsync("!restorebackup x", BotOwnerId);
@@ -411,7 +411,7 @@ namespace BotTests
         public async Task After_Maintenance_Mode_Commands_Run_Again()
         {
             var harness = new PipelineHarness();
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
             await harness.HandleAsync("!hello", BotOwnerId);
             harness.Maintenance.Exit();
 
@@ -520,7 +520,7 @@ namespace BotTests
         {
             using var harness = new DeliveryHarness();
             await harness.SeedDueReminderAsync("water the plants");
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
 
             await harness.StartAsync();
 
@@ -542,30 +542,198 @@ namespace BotTests
         }
 
         [TestMethod]
-        public void Connection_Uri_Converts_The_Npgsql_Connection_String_For_Pg_Tools()
+        public async Task RestoreBackup_Concurrent_Restore_Is_Refused_Without_Touching_Maintenance_Mode()
         {
-            // pg_dump/pg_restore speak libpq, not Npgsql keyword syntax — the manager must translate ("Server=…;User Id=…" → postgresql://user:pass@host:port/database).
-            string uri = ProcessBackupManager.BuildPostgresUri(
-                "Server=db;Port=5432;Database=hambotdb;User Id=hambot;Password=postgrepass");
+            var manager = new FakeBackupManager();
+            manager.Backups.Add(new BackupInfo("hambotv2-x.dump", DateTimeOffset.UtcNow, 2048));
+            var maintenance = new MaintenanceMode();
+            Assert.IsTrue(maintenance.TryEnter(), "Simulate the other restore holding maintenance mode");
+            var command = new RestoreBackupCommand(manager, maintenance, new FakePublisher());
 
-            Assert.AreEqual("postgresql://hambot:postgrepass@db:5432/hambotdb", uri);
+            List<string> replies = await ExecuteAsync(command, "!restorebackup hambotv2-x.dump confirm");
+
+            Assert.AreEqual(0, manager.RestoreCalls.Count, "A second concurrent restore must not start");
+            Assert.AreEqual(1, replies.Count);
+            StringAssert.Contains(replies[0], "already in progress");
+            Assert.IsTrue(maintenance.IsActive, "The refused restore must not end the other restore's maintenance mode");
         }
 
         [TestMethod]
-        public void Connection_Uri_Percent_Encodes_Special_Characters()
+        public void Maintenance_Mode_Entry_Is_Atomic_And_Exclusive()
         {
-            string uri = ProcessBackupManager.BuildPostgresUri(
-                "Server=db;Port=5432;Database=hambotdb;User Id=ham bot;Password=p@ss:w/rd?x");
+            var maintenance = new MaintenanceMode();
+            Assert.IsTrue(maintenance.TryEnter());
+            Assert.IsFalse(maintenance.TryEnter(), "A second entry while active must be refused");
+            Assert.IsTrue(maintenance.IsActive);
+            maintenance.Exit();
+            Assert.IsFalse(maintenance.IsActive);
+            Assert.IsTrue(maintenance.TryEnter(), "Entry works again after exit");
+        }
 
-            Assert.AreEqual("postgresql://ham%20bot:p%40ss%3Aw%2Frd%3Fx@db:5432/hambotdb", uri);
+        /// <summary>Simulates the sidecar: watches the requests directory and answers each request file with a canned result JSON.</summary>
+        private sealed class FakeSidecar : IDisposable
+        {
+            private readonly string _requestsDirectory;
+            private readonly Func<string, string> _responder;
+            private readonly CancellationTokenSource _stop = new();
+            private readonly Task _loop;
+
+            public FakeSidecar(string backupDirectory, Func<string, string> responder)
+            {
+                _requestsDirectory = Path.Combine(backupDirectory, SidecarBackupManager.RequestsDirectoryName);
+                Directory.CreateDirectory(_requestsDirectory);
+                _responder = responder;
+                _loop = Task.Run(Loop);
+            }
+
+            private async Task Loop()
+            {
+                try
+                {
+                    while (true)
+                    {
+                        foreach (string req in Directory.EnumerateFiles(_requestsDirectory, "*.req"))
+                        {
+                            string id = Path.GetFileNameWithoutExtension(req);
+                            string request = await File.ReadAllTextAsync(req);
+                            await File.WriteAllTextAsync(Path.Combine(_requestsDirectory, $"{id}.result"), _responder(request));
+                            File.Delete(req);
+                        }
+                        await Task.Delay(50, _stop.Token);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            public void Dispose()
+            {
+                _stop.Cancel();
+                try
+                {
+                    _loop.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                }
+                catch
+                {
+                }
+                _stop.Dispose();
+            }
+        }
+
+        private static string CreateTempBackupDirectory()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), $"hambotv2-test-backups-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static SidecarBackupManager CreateManager(string backupDirectory, int? requestTimeoutSeconds = null)
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Backups:Directory"] = backupDirectory,
+                    ["Backups:RequestTimeoutSeconds"] = requestTimeoutSeconds?.ToString(),
+                })
+                .Build();
+            return new SidecarBackupManager(configuration, NullLogger<SidecarBackupManager>.Instance);
         }
 
         [TestMethod]
-        public void Connection_Uri_Omits_Credentials_When_The_String_Has_None()
+        public async Task SidecarManager_Delegates_The_Backup_And_Returns_The_Sidecars_Result()
         {
-            string uri = ProcessBackupManager.BuildPostgresUri("Server=localhost;Port=5432;Database=hambotdb");
+            string dir = CreateTempBackupDirectory();
+            try
+            {
+                using var sidecar = new FakeSidecar(dir, request =>
+                {
+                    StringAssert.Contains(request, "\"operation\":\"backup\"");
+                    return """{"ok":true,"message":"backup created","backupName":"hambotv2-20260101-000000.dump","sizeBytes":2048,"timestamp":"2026-01-01T00:00:00Z"}""";
+                });
+                var manager = CreateManager(dir);
 
-            Assert.AreEqual("postgresql://localhost:5432/hambotdb", uri);
+                BackupInfo backup = await manager.CreateBackupAsync();
+
+                Assert.AreEqual("hambotv2-20260101-000000.dump", backup.Name);
+                Assert.AreEqual(2048, backup.SizeBytes);
+                Assert.AreEqual(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), backup.Timestamp);
+                Assert.AreEqual(0, Directory.EnumerateFiles(Path.Combine(dir, SidecarBackupManager.RequestsDirectoryName), "*.result").Count(),
+                    "The manager consumes the result file after reading it");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [TestMethod]
+        public async Task SidecarManager_Restore_Sends_The_Name_And_Throws_The_Sidecars_Failure_Message()
+        {
+            string dir = CreateTempBackupDirectory();
+            try
+            {
+                using var sidecar = new FakeSidecar(dir, request =>
+                {
+                    StringAssert.Contains(request, "\"operation\":\"restore\"");
+                    StringAssert.Contains(request, "hambotv2-x.dump");
+                    return """{"ok":false,"message":"restore failed — the database may be in an inconsistent state","backupName":null,"sizeBytes":0,"timestamp":null}""";
+                });
+                var manager = CreateManager(dir);
+
+                var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => manager.RestoreBackupAsync("hambotv2-x.dump"));
+                StringAssert.Contains(exception.Message, "restore failed");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [TestMethod]
+        public async Task SidecarManager_Times_Out_When_The_Sidecar_Never_Answers()
+        {
+            string dir = CreateTempBackupDirectory();
+            try
+            {
+                var manager = CreateManager(dir, requestTimeoutSeconds: 1);
+
+                await Assert.ThrowsExactlyAsync<TimeoutException>(() => manager.CreateBackupAsync());
+
+                Assert.AreEqual(1, Directory.EnumerateFiles(Path.Combine(dir, SidecarBackupManager.RequestsDirectoryName), "*.req").Count(),
+                    "The unanswered request is left for the sidecar's expiry sweep");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [TestMethod]
+        public void SidecarManager_Lists_Dumps_Newest_First()
+        {
+            string dir = CreateTempBackupDirectory();
+            try
+            {
+                string older = Path.Combine(dir, "hambotv2-20260101-000000.dump");
+                string newer = Path.Combine(dir, "hambotv2-20260102-000000.dump");
+                File.WriteAllText(older, "a");
+                File.WriteAllText(newer, "bb");
+                File.WriteAllText(Path.Combine(dir, "other.txt"), "x");
+                File.SetLastWriteTimeUtc(older, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+                File.SetLastWriteTimeUtc(newer, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+
+                IReadOnlyList<BackupInfo> backups = CreateManager(dir).ListBackups();
+
+                Assert.AreEqual(2, backups.Count);
+                Assert.AreEqual("hambotv2-20260102-000000.dump", backups[0].Name);
+                Assert.AreEqual("hambotv2-20260101-000000.dump", backups[1].Name);
+                Assert.AreEqual(2, backups[0].SizeBytes);
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
         }
     }
 }

@@ -8,6 +8,13 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
   </PropertyGroup>
 
+  <!-- The Worker SDK copies every .json to bin and publish output. Keep appsecrets.json
+       (bot token, DB password) out of all outputs; None keeps it visible in IDEs. -->
+  <ItemGroup>
+    <Content Remove="appsecrets.json" />
+    <None Include="appsecrets.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Discord.Net" Version="3.20.2" />

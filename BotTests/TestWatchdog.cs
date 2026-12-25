@@ -293,7 +293,7 @@ namespace BotTests
         public async Task Maintenance_Mode_Alerts_And_Announces_Its_End()
         {
             var harness = new WatchdogHarness();
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
 
             await harness.Service.CheckOnceAsync();
             Assert.AreEqual(1, harness.OwnerAlerts.Count);
@@ -321,7 +321,7 @@ namespace BotTests
         public async Task No_Configured_Bot_Owner_Degrades_To_Log_Only()
         {
             var harness = new WatchdogHarness(configureOwner: false);
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
 
             await harness.Service.CheckOnceAsync();
 

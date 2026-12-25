@@ -352,7 +352,7 @@ namespace BotTests
             harness.Time.Advance(TimeSpan.FromHours(1));
             await Task.Delay(100);
 
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
             for (int hour = 0; hour < 24; hour++)
             {
                 harness.Time.Advance(TimeSpan.FromHours(1));

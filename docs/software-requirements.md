@@ -127,12 +127,12 @@ HamBot is a Discord chat bot. It recognizes messages starting with a configurabl
 
 - **FR-81**: A dedicated compose `backup` service dumps the database on a configurable schedule (default daily) as timestamped `pg_dump -Fc` files; retention (default 7) prunes only after a new dump succeeds.
 - **FR-82**: After each dump, push offsite to configurable S3-compatible storage; optional (skipped without a remote); a failed push is logged and harmless.
-- **FR-83**: `scripts/restore-backup.sh <dump-file>` restores a dump: stop the bot, restore into a recreated database, restart, verify the startup lines; documented and proven once in a drill (NFR-19).
+- **FR-83**: `scripts/restore-backup.sh <dump-file>` restores a dump: take the shared restore lock, take a safety dump of the live database, stop the bot, restore into a recreated database, restart, verify the startup lines; any failure after the drop re-restores the safety dump and starts the stack again, so a failed restore never leaves an empty or partial database; documented and proven once in a drill (NFR-19).
 - **FR-84**: Backups run independently of the bot process.
 - **FR-85**: Backup credentials come exclusively from the gitignored `.env`; dumps contain database content only.
-- **FR-96**: `!backup` triggers an on-demand dump (same format and directory) and replies with name and size; tier bot owner; DM-usable; failures leave the schedule unaffected.
+- **FR-96**: `!backup` triggers an on-demand dump (same format and directory) and replies with name and size; tier bot owner; DM-usable; failures leave the schedule unaffected. The dump is executed by the sidecar, which the bot asks over a request file on the shared volume — the bot never runs pg tools itself, so no database credential appears in a bot process argument.
 - **FR-97**: `!backups` lists the dumps newest first, ≤ 10 entries; friendly message when empty.
-- **FR-98**: `!restorebackup <name>` is a two-step confirmed restore; while it runs the bot is in **maintenance mode** (other commands, MCP `run_command`, and scheduled deliveries are deferred — nothing marked failed due to a restore); guild-settings caches are invalidated after. Tier bot owner; DM-usable. The script (FR-83) remains authoritative for a broken bot.
+- **FR-98**: `!restorebackup <name>` is a two-step confirmed restore executed by the sidecar (same request-file delegation as FR-96); while it runs the bot is in **maintenance mode** (other commands, MCP `run_command`, and scheduled deliveries are deferred — nothing marked failed due to a restore); guild-settings caches are invalidated after. Maintenance-mode entry is atomic — a second concurrent restore is refused, and every restore (in-bot or script) takes the shared restore lock on the backups volume, which idles the sidecar's scheduled work. Tier bot owner; DM-usable. The script (FR-83) remains authoritative for a broken bot.
 - **FR-100**: Every dump is validated before it counts (`pg_restore --list` + size floor); invalid dumps are deleted, don't count for retention, aren't pushed, and alert the watchdog.
 - **FR-101**: An automated restore test on a configurable schedule (default monthly) proves restorability against a scratch database, recording the outcome for `!health` and the watchdog.
 
@@ -344,10 +344,10 @@ Delimitation from the hall-of-fame roadmap task: that one digests the best *mess
 
 - **NFR-1 Platform**: .NET 10 (`net10.0`), long-lived generic-host worker.
 - **NFR-2 Configurability**: Bot name, log format, and command identifier configurable without code changes.
-- **NFR-3 Secret handling**: Token and connection string never committed (`appsecrets.json` gitignored, loaded at startup for source runs).
+- **NFR-3 Secret handling**: Token and connection string never committed (`appsecrets.json` gitignored, loaded at startup for source runs) and never copied into build or publish output (excluded in `HambotV2.csproj` — the Worker SDK otherwise globs every `.json` into `bin/` and publish directories).
 - **NFR-4 Secret-free images**: Containers receive secrets via environment variables; `appsecrets.json` excluded from publish output.
 - **NFR-5 Testability**: Core command infrastructure, naming, permissions, error paths, and startup validation covered by unit tests without a live database or Discord connection.
-- **NFR-6 Build & CI**: `dotnet build/test HambotV2.sln` on the .NET 10 SDK; the Jenkins pipeline builds/tests every push and auto-deploys successful version-tag builds only (verified against startup lines, rollback on failure).
+- **NFR-6 Build & CI**: `dotnet build/test HambotV2.sln` on the .NET 10 SDK; the Jenkins pipeline builds/tests every push and auto-deploys successful version-tag builds only (verified against startup lines, rollback on failure). Before the new container starts, `deploy.sh` takes a safety dump of the live database (newest 3 kept in `.deploy-safety/`), and a rollback restores it before the previous image runs — the old image never faces a schema the new image's migrations already changed.
 - **NFR-7 Warning-free build**: No nullable warnings; CI enforces warnings-as-errors.
 - **NFR-8 Deployability**: Deployable as a Docker container from `HambotV2/Dockerfile` (repo-root context); with valid secrets it reaches gateway Ready.
 - **NFR-9 Extensibility**: New commands need only an `ICommand` implementation and a registration entry.

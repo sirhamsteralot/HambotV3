@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# HambotV2 backup sidecar loop (design §5.2).
+# Backup sidecar loop (design §5.2). Backs up the database on schedule, even while the bot is down.
+# Each wake: remove old request files, run the bot's on-demand requests, run the scheduled
+# backup when due, run the restore test when due.
 #
-# Runs as a dedicated compose service next to the bot, so the database is backed
-# up on schedule even while the bot container is stopped, restarting, or failing. Each pass:
+# The restore lock (.restore-lock, a directory) idles the whole loop while it exists.
+# The host restore script takes the same lock.
 #
-#   1. pg_dump -Fc into the shared /backups volume, timestamped.
-#   2. Validate the dump: pg_restore --list must succeed and the file
-#      must reach the minimum size floor. An invalid dump is logged, deleted, and
-#      counts for nothing — no retention, no offsite push, and a watchdog alert
-#      (the bot reads the status file this loop writes).
-#   3. Prune local dumps beyond BACKUP_RETENTION, keeping the most recent ones —
-#      only after the new dump exists and is validated, so a failed dump never
-#      deletes good backups.
-#   4. Push the new dump offsite via rclone when BACKUP_RCLONE_REMOTE is
-#      configured. A failed push is logged and otherwise harmless.
-#   5. On BACKUP_TEST_INTERVAL (default monthly), prove restorability:
-#      restore the newest dump into a scratch database, verify the expected
-#      tables, drop the scratch database, record the outcome.
-#   6. Write backups/.backup-status — the single status file the bot's !health
-#      command and watchdog consume (§3.13).
+# The loop runs as the unprivileged backup user. The bot joins its group; the entrypoint
+# sets the volume permissions. Files go out via mktemp + rename, so a planted
+# symlink is replaced, not followed.
 #
-# All configuration comes from environment (compose passes it from the gitignored
-# .env); credentials never live in this file or the image.
+# Config comes from the environment. Credentials never live in this file or the image.
 
 set -euo pipefail
 
@@ -38,9 +27,12 @@ BACKUP_TEST_INTERVAL="${BACKUP_TEST_INTERVAL:-2592000}"    # seconds between res
 BACKUP_MIN_SIZE="${BACKUP_MIN_SIZE:-1024}"                 # bytes; a valid dump must reach this size
 BACKUP_RCLONE_REMOTE="${BACKUP_RCLONE_REMOTE:-}"           # e.g. "backup:my-bucket/hambotv2"; empty = no offsite push
 SCRATCH_DB="${BACKUP_SCRATCH_DB:-hambotv2_verify}"
+REQUEST_MAX_AGE_MINUTES="${BACKUP_REQUEST_MAX_AGE_MINUTES:-30}"  # old requests get removed without running
 
 STATUS_FILE="$BACKUP_DIR/.backup-status"
 LAST_TEST_FILE="$BACKUP_DIR/.last-restore-test"            # persisted marker for the test schedule
+LOCK_DIR="$BACKUP_DIR/.restore-lock"                       # shared restore lock (directory; mkdir is atomic)
+REQUESTS_DIR="$BACKUP_DIR/.requests"                       # bot -> sidecar request files, sidecar -> bot result files
 DUMP_GLOB='hambotv2-*.dump'
 
 # --- Status file (§3.13): one file, two consumers (!health + watchdog) ---
@@ -64,7 +56,11 @@ record_status_error() {
     write_status
 }
 
+# mktemp + rename, so a planted symlink is replaced, not followed. Group-readable for the bot.
 write_status() {
+    local tmp
+    tmp=$(mktemp "$BACKUP_DIR/.backup-status.XXXXXX")
+    chmod 0640 "$tmp"
     jq -n \
         --arg lsn "$status_last_success_name" --arg lst "$status_last_success_ts" --argjson lss "$status_last_success_size" \
         --arg let "$status_last_error_ts" --arg lem "$status_last_error_msg" \
@@ -78,7 +74,7 @@ write_status() {
             backupIntervalSeconds: $bis,
             restoreTestIntervalSeconds: $tis,
             updatedAt: $upd
-        }' > "$STATUS_FILE.tmp" && mv "$STATUS_FILE.tmp" "$STATUS_FILE"
+        }' > "$tmp" && mv "$tmp" "$STATUS_FILE"
 }
 
 newest_dump() {
@@ -124,28 +120,37 @@ push_offsite() {
 }
 
 backup_once() {
-    local name="hambotv2-$(date -u +%Y%m%d-%H%M%S).dump"
+    # Two dumps can land in the same second. Suffix the name so they stay unique.
+    local base="hambotv2-$(date -u +%Y%m%d-%H%M%S)"
+    local name="$base.dump" i=2
+    while [ -e "$BACKUP_DIR/$name" ]; do
+        name="$base-$i.dump"
+        i=$((i + 1))
+    done
     local path="$BACKUP_DIR/$name"
     log "Starting backup: $name"
 
-    local dump_error
-    if ! dump_error=$(pg_dump --format=custom --file="$path" 2>&1); then
+    # Dump to a mktemp name, then rename. pg_dump --file would follow a symlink at the final name.
+    local tmp dump_error
+    tmp=$(mktemp "$BACKUP_DIR/.dump.XXXXXX")
+    if ! dump_error=$(pg_dump --format=custom --file="$tmp" 2>&1); then
         log "ERROR: pg_dump failed: $dump_error"
-        rm -f "$path"
+        rm -f "$tmp"
         record_status_error "pg_dump failed: $dump_error"
         return 1
     fi
 
-    local size
-    size=$(stat -c%s "$path")
-
     local validation_error
-    if ! validation_error=$(validate_dump "$path"); then
+    if ! validation_error=$(validate_dump "$tmp"); then
         log "ERROR: backup validation failed for $name: $validation_error"
-        rm -f "$path"
+        rm -f "$tmp"
         record_status_error "validation failed for $name: $validation_error"
         return 1
     fi
+    mv "$tmp" "$path"
+
+    local size
+    size=$(stat -c%s "$path")
     log "Backup validated: $name ($size bytes)"
 
     status_last_success_name="$name"
@@ -232,7 +237,10 @@ run_restore_test() {
         log "ERROR: restore test failed: $detail"
     fi
 
-    date -u +%s > "$LAST_TEST_FILE" || true
+    # mktemp + rename, so an old root-owned marker is replaced too.
+    local marker_tmp
+    marker_tmp=$(mktemp "$BACKUP_DIR/.last-restore-test.XXXXXX")
+    date -u +%s > "$marker_tmp" && mv "$marker_tmp" "$LAST_TEST_FILE" || true
     [ "$ok" = true ]
 }
 
@@ -248,15 +256,141 @@ restore_test_due() {
     [ $((now - last)) -ge "$BACKUP_TEST_INTERVAL" ]
 }
 
+# --- On-demand requests from the bot (!backup / !restorebackup, §5.2) ---
+
+# The bot polls for this file. Group-readable for the bot. mktemp + rename.
+write_result() {
+    local id="$1" ok="$2" message="$3" name="${4:-}" size="${5:-0}" ts="${6:-}"
+    local tmp
+    tmp=$(mktemp "$REQUESTS_DIR/.result.XXXXXX")
+    chmod 0640 "$tmp"
+    jq -n \
+        --argjson ok "$ok" --arg msg "$message" \
+        --arg name "$name" --argjson size "$size" --arg ts "$ts" \
+        '{
+            ok: $ok,
+            message: $msg,
+            backupName: (if $name == "" then null else $name end),
+            sizeBytes: $size,
+            timestamp: (if $ts == "" then null else $ts end)
+        }' > "$tmp" && mv "$tmp" "$REQUESTS_DIR/$id.result"
+}
+
+# Restores into the live database for !restorebackup. The bot is in maintenance
+# mode and has cleared its pools. Terminate remaining backends first.
+# --clean cannot combine with --single-transaction, so a failure can leave
+# partial state. The host script (scripts/restore-backup.sh) is the recovery path.
+restore_live_database() {
+    local path="$1"
+    psql -d postgres -v ON_ERROR_STOP=1 -v dbname="$PGDATABASE" <<SQL
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :'dbname' AND pid <> pg_backend_pid();
+SQL
+    pg_restore --clean --if-exists --exit-on-error --dbname="$PGDATABASE" "$path"
+}
+
+run_request_backup() {
+    local id="$1"
+    log "Processing on-demand backup request $id"
+    if backup_once; then
+        write_result "$id" true "backup created" "$status_last_success_name" "$status_last_success_size" "$status_last_success_ts"
+    else
+        write_result "$id" false "backup failed — see the sidecar log for details"
+    fi
+}
+
+run_request_restore() {
+    local id="$1" name="$2"
+    # Accept only the dump glob: no path characters, no symlinks.
+    case "$name" in
+        hambotv2-*.dump) ;;
+        *) write_result "$id" false "invalid backup name"; return ;;
+    esac
+    case "$name" in
+        */*|*..*) write_result "$id" false "invalid backup name"; return ;;
+    esac
+    local path="$BACKUP_DIR/$name"
+    if [ ! -f "$path" ] || [ -L "$path" ]; then
+        write_result "$id" false "no backup named '$name' exists"
+        return
+    fi
+    # Validate the catalog before touching the live database.
+    if ! pg_restore --list "$path" > /dev/null 2>&1; then
+        write_result "$id" false "the dump's restore catalog is not readable"
+        return
+    fi
+    # Take the shared restore lock. The host script takes the same lock.
+    if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+        write_result "$id" false "another restore is already in progress"
+        return
+    fi
+
+    local ok=false
+    log "Processing on-demand restore request $id: $name"
+    if restore_live_database "$path"; then
+        ok=true
+        log "On-demand restore of $name completed."
+    else
+        log "ERROR: on-demand restore of $name failed — the database may be in an inconsistent state."
+    fi
+    rmdir "$LOCK_DIR" 2>/dev/null || log "WARNING: could not release the restore lock — remove $LOCK_DIR manually."
+
+    if [ "$ok" = true ]; then
+        write_result "$id" true "backup '$name' restored"
+    else
+        write_result "$id" false "restore failed — the database may be in an inconsistent state; see the sidecar log"
+    fi
+}
+
+process_request() {
+    local req="$1" id op name
+    id=$(basename "$req" .req)
+
+    if ! jq -e . "$req" > /dev/null 2>&1; then
+        write_result "$id" false "invalid request file (not JSON)"
+        rm -f "$req"
+        return
+    fi
+    op=$(jq -r '.operation // ""' "$req")
+    case "$op" in
+        backup)
+            run_request_backup "$id"
+            ;;
+        restore)
+            name=$(jq -r '.name // ""' "$req")
+            run_request_restore "$id" "$name"
+            ;;
+        *)
+            write_result "$id" false "unknown operation '$op'"
+            ;;
+    esac
+    rm -f "$req"
+}
+
+# Old requests never execute. .req files expire after REQUEST_MAX_AGE_MINUTES, results after a day.
+prune_stale_request_files() {
+    find "$REQUESTS_DIR" -name '*.req' -mmin +"$REQUEST_MAX_AGE_MINUTES" -delete 2>/dev/null || true
+    find "$REQUESTS_DIR" -name '*.result' -mmin +1440 -delete 2>/dev/null || true
+}
+
+process_requests() {
+    local req base
+    for req in "$REQUESTS_DIR"/*.req; do
+        [ -e "$req" ] || continue
+        # Only plain files with a strict name are requests. Ignore the rest.
+        [ -f "$req" ] && [ ! -L "$req" ] || continue
+        base=$(basename "$req")
+        case "$base" in
+            *[!A-Za-z0-9.-]*) log "Ignoring request file with unexpected name: $base"; continue ;;
+        esac
+        process_request "$req"
+    done
+}
+
 log "Backup sidecar starting: interval=${BACKUP_INTERVAL}s check-interval=${BACKUP_CHECK_INTERVAL}s retention=${BACKUP_RETENTION} test-interval=${BACKUP_TEST_INTERVAL}s dir=$BACKUP_DIR"
 log "Offsite remote: ${BACKUP_RCLONE_REMOTE:-<none configured>}"
 mkdir -p "$BACKUP_DIR"
-# The bot container runs as a non-root user but must create dumps here too (the
-# !backup/!restorebackup commands, §5.2); the volume root is otherwise root-owned.
-# 1777 (like /tmp): anyone may create files, the sticky bit protects them from
-# deletion by others. This sidecar runs as root, so it can fix the mode on every
-# start — including volumes created root:root by a previous run.
-chmod 1777 "$BACKUP_DIR"
+# The entrypoint sets the volume permissions. This mkdir only covers direct runs (tests).
+mkdir -p "$REQUESTS_DIR"
 
 # Seed the in-memory status from an existing status file: the variables above reset
 # with every container restart, but the last observed backup/restore-test state must
@@ -281,22 +415,29 @@ until pg_isready -q; do
     sleep 10
 done
 
-# Scheduler loop: wake every BACKUP_CHECK_INTERVAL seconds and run what is due.
+# Scheduler loop. While the restore lock exists, the loop idles: no requests, no scheduled work.
 next_backup_due=0
 while true; do
     now=$(date -u +%s)
 
-    if [ "$now" -ge "$next_backup_due" ]; then
-        if backup_once; then
-            log "Backup pass completed."
-        else
-            log "Backup pass FAILED — the next attempt is at the next interval."
-        fi
-        next_backup_due=$(( $(date -u +%s) + BACKUP_INTERVAL ))
-    fi
+    if [ -d "$LOCK_DIR" ]; then
+        log "Restore lock present ($LOCK_DIR) — idling this wake."
+    else
+        prune_stale_request_files
+        process_requests
 
-    if restore_test_due; then
-        run_restore_test || true
+        if [ "$now" -ge "$next_backup_due" ]; then
+            if backup_once; then
+                log "Backup pass completed."
+            else
+                log "Backup pass FAILED — the next attempt is at the next interval."
+            fi
+            next_backup_due=$(( $(date -u +%s) + BACKUP_INTERVAL ))
+        fi
+
+        if restore_test_due; then
+            run_restore_test || true
+        fi
     fi
 
     sleep "$BACKUP_CHECK_INTERVAL"

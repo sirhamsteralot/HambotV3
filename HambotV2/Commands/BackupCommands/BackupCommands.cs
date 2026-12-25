@@ -40,7 +40,7 @@ namespace HambotV2.Commands.BackupCommands
             catch (Exception)
             {
                 // The scheduled backup cycle is a separate sidecar; it is unaffected either way.
-                await message.Channel.SendMessageAsync("The backup failed — check the bot logs for details.");
+                await message.Channel.SendMessageAsync("The backup failed — check the sidecar logs for details.");
             }
         }
     }

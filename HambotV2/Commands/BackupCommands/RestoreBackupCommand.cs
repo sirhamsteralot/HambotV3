@@ -77,12 +77,16 @@ namespace HambotV2.Commands.BackupCommands
 
         private async Task RestoreAsync(IMessage message, ICommandContext context, string name, IBackupManager backupManager, IMaintenanceMode maintenanceMode)
         {
-            maintenanceMode.Enter();
+            if (!maintenanceMode.TryEnter())
+            {
+                await message.Channel.SendMessageAsync("Another restore is already in progress — wait for it to finish before starting a new one.");
+                return;
+            }
             await TryPublishAsync($"Maintenance mode: restoring backup '{name}' — commands are temporarily unavailable.");
 
             try
             {
-                // The pipeline's pooled connections point at the database being replaced; clearing them lets pg_restore drop and recreate the objects.
+                // Clear the pools so the sidecar's pg_restore can drop and recreate the objects.
                 NpgsqlConnection.ClearAllPools();
 
                 await backupManager.RestoreBackupAsync(name);
@@ -97,7 +101,7 @@ namespace HambotV2.Commands.BackupCommands
             {
                 // Exception details go to the log only — never to Discord.
                 await message.Channel.SendMessageAsync("The restore failed — the database may be in an inconsistent state. " +
-                    "Check the bot logs and consider scripts/restore-backup.sh for recovery.");
+                    "Check the sidecar logs and consider scripts/restore-backup.sh for recovery.");
                 await TryPublishAsync($"Restore FAILED for backup '{name}' — operator attention required; maintenance mode ended.");
             }
             finally

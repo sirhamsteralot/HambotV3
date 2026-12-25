@@ -185,6 +185,126 @@ namespace BotTests
             _harness.AssertScratchDatabaseOnly();
         }
 
+        [TestMethod]
+        public void On_Demand_Backup_Request_Is_Processed_At_The_Next_Wake_And_Answered()
+        {
+            _harness.SeedRequest("req-backup", """{"operation":"backup"}""");
+
+            var result = _harness.Run(maxWakes: 1);
+
+            AssertCompleted(result);
+            using (var answer = _harness.ReadResult("req-backup"))
+            {
+                Assert.IsNotNull(answer, "the sidecar must answer the request with a result file");
+                Assert.IsTrue(answer.RootElement.GetProperty("ok").GetBoolean());
+                Assert.AreEqual(DumpName(T0), answer.RootElement.GetProperty("backupName").GetString(),
+                    "the request is processed before the scheduled pass, so it takes the plain timestamped name");
+                Assert.AreEqual(2048, answer.RootElement.GetProperty("sizeBytes").GetInt32());
+                Assert.AreEqual(Iso(T0), answer.RootElement.GetProperty("timestamp").GetString());
+            }
+            Assert.IsFalse(_harness.RequestFileExists("req-backup"), "a processed request file is removed");
+            CollectionAssert.AreEqual(new[] { T0, T0 }, _harness.BackupTimes(),
+                "the on-demand backup and the due scheduled backup both run at the first wake");
+            using (var status = _harness.Status())
+            {
+                Assert.AreEqual(DumpName(T0).Replace(".dump", "-2.dump"),
+                    status.RootElement.GetProperty("lastSuccessfulBackup").GetProperty("name").GetString(),
+                    "the scheduled pass runs second and takes the suffixed name — same-second names never collide");
+            }
+        }
+
+        [TestMethod]
+        public void Restore_Request_Restores_Into_The_Live_Database_Under_The_Lock()
+        {
+            _harness.SeedDump(DumpName(T0));
+            _harness.SeedRequest("req-restore", $"{{\"operation\":\"restore\",\"name\":\"{DumpName(T0)}\"}}");
+
+            var result = _harness.Run(maxWakes: 1);
+
+            AssertCompleted(result);
+            using (var answer = _harness.ReadResult("req-restore"))
+            {
+                Assert.IsNotNull(answer);
+                Assert.IsTrue(answer.RootElement.GetProperty("ok").GetBoolean());
+            }
+            Assert.IsFalse(_harness.LockExists(), "the sidecar releases the restore lock after the restore");
+            Assert.IsTrue(_harness.Calls().Any(call => call.Contains("pg_restore --clean --if-exists --exit-on-error --dbname=" + LiveDatabase)),
+                "the delegated restore runs pg_restore against the live database");
+            Assert.AreEqual(LiveDatabase, _harness.RestoreDbs()[0], "the request restore hits the live database first");
+            Assert.AreEqual(ScratchDatabase, _harness.RestoreDbs()[1], "the scheduled restore test still only touches the scratch database");
+            Assert.IsTrue(_harness.PsqlDbs().Contains("postgres"), "remaining backends are terminated before the restore");
+        }
+
+        [TestMethod]
+        public void Restore_Request_With_A_Traversal_Name_Is_Rejected_Without_Touching_The_Database()
+        {
+            _harness.SeedRequest("req-evil", """{"operation":"restore","name":"hambotv2-../../../etc.dump"}""");
+
+            var result = _harness.Run(maxWakes: 1);
+
+            AssertCompleted(result);
+            using (var answer = _harness.ReadResult("req-evil"))
+            {
+                Assert.IsNotNull(answer);
+                Assert.IsFalse(answer.RootElement.GetProperty("ok").GetBoolean());
+                Assert.AreEqual("invalid backup name", answer.RootElement.GetProperty("message").GetString());
+            }
+            Assert.IsFalse(_harness.Calls().Any(call => call.Contains("--clean")), "no restore may run for an invalid name");
+            Assert.IsFalse(_harness.RestoreDbs().Contains(LiveDatabase), "the live database is never touched");
+        }
+
+        [TestMethod]
+        public void While_The_Restore_Lock_Is_Held_The_Loop_Idles_Completely()
+        {
+            _harness.SeedLock();
+            _harness.SeedRequest("req-backup", """{"operation":"backup"}""");
+
+            var result = _harness.Run(maxWakes: 2);
+
+            AssertCompleted(result);
+            Assert.AreEqual(0, _harness.BackupTimes().Count, "no scheduled backup runs while the lock is held");
+            Assert.IsNull(_harness.ReadResult("req-backup"), "no request is processed while the lock is held");
+            Assert.IsTrue(_harness.RequestFileExists("req-backup"), "the request waits for the lock to clear");
+            Assert.IsTrue(_harness.LockExists(), "the sidecar never removes a lock it did not take");
+        }
+
+        [TestMethod]
+        public void Unknown_Operation_And_Invalid_Json_Get_Failure_Results()
+        {
+            _harness.SeedRequest("req-unknown", """{"operation":"delete-everything"}""");
+            _harness.SeedRequest("req-badjson", "this is not json");
+
+            var result = _harness.Run(maxWakes: 1);
+
+            AssertCompleted(result);
+            using (var unknown = _harness.ReadResult("req-unknown"))
+            {
+                Assert.IsNotNull(unknown);
+                Assert.IsFalse(unknown.RootElement.GetProperty("ok").GetBoolean());
+                StringAssert.Contains(unknown.RootElement.GetProperty("message").GetString(), "unknown operation");
+            }
+            using (var badJson = _harness.ReadResult("req-badjson"))
+            {
+                Assert.IsNotNull(badJson);
+                Assert.IsFalse(badJson.RootElement.GetProperty("ok").GetBoolean());
+                StringAssert.Contains(badJson.RootElement.GetProperty("message").GetString(), "not JSON");
+            }
+        }
+
+        [TestMethod]
+        public void Stale_Request_Files_Expire_Without_Executing()
+        {
+            _harness.SeedRequest("req-stale", """{"operation":"backup"}""");
+            File.SetLastWriteTimeUtc(Path.Combine(_harness.BackupsDir, ".requests", "req-stale.req"), DateTime.UtcNow.AddHours(-2));
+
+            var result = _harness.Run(maxWakes: 1);
+
+            AssertCompleted(result);
+            Assert.IsFalse(_harness.RequestFileExists("req-stale"), "a request older than the expiry window is swept");
+            Assert.IsNull(_harness.ReadResult("req-stale"), "an expired request never executes");
+            CollectionAssert.AreEqual(new[] { T0 }, _harness.BackupTimes(), "only the due scheduled backup runs");
+        }
+
         private static void AssertCompleted(RunResult result)
         {
             Assert.AreEqual(WakeCapExitCode, result.ExitCode,
@@ -299,6 +419,31 @@ namespace BotTests
 
             public void SeedDump(string name) =>
                 File.WriteAllBytes(Path.Combine(BackupsDir, name), new byte[2048]);
+
+            public void SeedRequest(string id, string json)
+            {
+                Directory.CreateDirectory(Path.Combine(BackupsDir, ".requests"));
+                File.WriteAllText(Path.Combine(BackupsDir, ".requests", $"{id}.req"), json);
+            }
+
+            public bool RequestFileExists(string id) =>
+                File.Exists(Path.Combine(BackupsDir, ".requests", $"{id}.req"));
+
+            public JsonDocument? ReadResult(string id)
+            {
+                var path = Path.Combine(BackupsDir, ".requests", $"{id}.result");
+                return File.Exists(path) ? JsonDocument.Parse(File.ReadAllText(path)) : null;
+            }
+
+            public void SeedLock() =>
+                Directory.CreateDirectory(Path.Combine(BackupsDir, ".restore-lock"));
+
+            public bool LockExists() =>
+                Directory.Exists(Path.Combine(BackupsDir, ".restore-lock"));
+
+            public List<string> RestoreDbs() => ReadLines("restore_dbs");
+
+            public List<string> PsqlDbs() => ReadLines("psql_dbs");
 
             public string? Marker() => ReadStateFile(Path.Combine(BackupsDir, ".last-restore-test"));
 

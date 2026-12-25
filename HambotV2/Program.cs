@@ -115,9 +115,9 @@ namespace HambotV2
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<ICooldownService, CooldownService>();
 
-            // Maintenance mode gates the pipeline and the delivery engine during a restore; the backup manager runs pg_dump/pg_restore over the shared backups volume.
+            // Maintenance mode gates the pipeline during a restore; the backup manager delegates on-demand work to the sidecar (design §5.2).
             builder.Services.AddSingleton<IMaintenanceMode, MaintenanceMode>();
-            builder.Services.AddSingleton<IBackupManager, ProcessBackupManager>();
+            builder.Services.AddSingleton<IBackupManager, SidecarBackupManager>();
             builder.Services.AddSingleton<IBackupStatusReader, BackupStatusFileReader>();
             builder.Services.AddSingleton<IGatewayStatus, DiscordGatewayStatus>();
             builder.Services.AddSingleton<INotificationChannelStore, NotificationChannelStore>();

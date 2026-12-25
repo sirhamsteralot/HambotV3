@@ -34,31 +34,21 @@ RUN dotnet publish "./HambotV2.csproj" -c $BUILD_CONFIGURATION -o /app/publish /
 # This stage is used in production or when running from VS in regular mode (Default when not using the Debug configuration)
 FROM base AS final
 USER root
-# pg_dump/pg_restore for the in-bot backup commands (design §5.2): they run against the
-# shared backups volume mounted by compose. Ubuntu's own repos ship postgresql-client 16,
-# too old to dump a PostgreSQL 17 server (pg_dump cannot dump from a server newer than
-# itself), so the client comes from the official PostgreSQL apt repository (PGDG) and is
-# pinned to major 17 to match the database server.
 # The upgrade first is deliberate (security scan, design §5.3): the noble base image ships
 # vulnerable apt/libpcre2/glibc/gnutls until patched — upgrading swaps in the fixed apt
 # (CVE-2026-109518) before anything else is downloaded in this stage, and pulls the
 # security pocket for the rest (e.g. libpcre2-8-0 10.42-4ubuntu2.2).
 RUN apt-get update \
     && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
-    && install -d /usr/share/postgresql-common/pgdg \
-    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-    && . /etc/os-release \
-    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-17 \
-    && apt-get purge -y --auto-remove curl \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-# curl only fetched the PGDG key above; purging it (with libcurl/librtmp, which nothing
-# else in the image links) keeps packages the bot never calls out of the scanned image —
-# librtmp1 in particular has no Ubuntu fix (design §5.3). ca-certificates stays: .NET
-# resolves Discord/LLM/MCP TLS through the system CA bundle.
-USER $APP_UID
+# ca-certificates stays: .NET resolves Discord/LLM/MCP TLS through the system CA bundle.
+# The bot runs no pg tools. On-demand work goes to the sidecar over request files
+# (design §5.2). The bot joins the sidecar's group (gid 2000) for volume access.
+RUN groupadd -g 2000 backup \
+    && usermod -aG backup app
+# USER by name, not $APP_UID, so the runtime applies the supplementary group.
+USER app
 WORKDIR /app
 COPY --from=publish /app/publish .
 ENTRYPOINT ["dotnet", "HambotV2.dll"]

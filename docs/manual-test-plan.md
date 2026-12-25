@@ -58,7 +58,7 @@ Note: `POSTGRES_PASSWORD` only applies on first volume init — keep the old pas
 | # | Action | Expected |
 |---|---|---|
 | 2.1 | `!backups` (before any backup) | Empty message, or the sidecar's scheduled dumps. |
-| 2.2 | `!backup` | "Backup created: hambotv2-<timestamp>.dump (<size>)" within seconds. |
+| 2.2 | `!backup` | "Backup created: hambotv2-<timestamp>.dump (<size>)" — the sidecar executes the request at its next wake, so allow up to `BACKUP_CHECK_INTERVAL` (default 60 s) plus dump time. |
 | 2.3 | `!backups` | New dump listed newest first. |
 | 2.4 | `docker compose exec backup ls /backups` | The file exists — commands and sidecar share one directory. |
 | 2.5 | Second account runs `!backup` | Permission denied (tier 4). |
@@ -72,10 +72,11 @@ Note: `POSTGRES_PASSWORD` only applies on first volume init — keep the old pas
 2. `!backup` → note the dump name.
 3. `!quote remove 1` (delete the marker).
 4. `!restorebackup <name>` *without* `confirm` → warning only; verify the marker is still deleted.
-5. `!restorebackup <name> confirm` → success reply.
+5. `!restorebackup <name> confirm` → success reply (the sidecar executes the restore at its next wake — allow up to `BACKUP_CHECK_INTERVAL` plus restore time; maintenance mode covers the whole wait).
 6. `!quote 1` → **the marker is back** — the restore really replaced the data.
 7. During the restore, other commands get the maintenance notice; the notification channel posts maintenance entry/exit (evidence if the window was too fast to catch).
 8. Negative: `!restorebackup does-not-exist` → "no backup named…" error; `!restorebackup <name> wrongword` → asks for the exact `confirm` suffix.
+9. Negative: run `!restorebackup <name> confirm` twice concurrently (two clients) → the second is refused with "already in progress" and does not end the first restore's maintenance mode.
 
 ## 4. `!health`
 

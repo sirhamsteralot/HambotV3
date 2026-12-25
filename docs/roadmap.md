@@ -195,3 +195,17 @@ Each task carries: **Problem** (what's missing today), **Steps** (ordered checkl
 
     Candidates get their own entry here (Problem / Steps / Acceptance criteria) once proposed and agreed, then are fully specified in the requirements and design docs before implementation.
 
+## Maintenance — code review follow-ups
+
+- [ ] **Code review follow-ups — findings catalog: [`code-review.md`](code-review.md)**
+
+    **Problem**: a full-codebase review (2026-12-25 — all of `HambotV2/`, `BotTests/`, `scripts/`, the Jenkinsfiles, Docker/compose files, and `docs/`) found security, correctness, architecture, dead-code, duplication, library-replacement, and docs-consistency issues beyond the feature work tracked above. The catalog, with severity and file:line references per finding, lives in [`code-review.md`](code-review.md); that document is outstanding-findings-only, like this roadmap.
+
+    **Steps**:
+
+    1. Work through `code-review.md` in its suggested order (the §2 permission-escalation guard and root-provider transient leak first, then the §3 systemic pass — cancellation tokens, async EF, shutdown stories — then §6 library replacements, then §7 docs reconciliation); each fix leaves the build warning-free and tests green. (§1 security & data integrity was resolved on 2026-12-25: fixes plus two explicitly accepted findings recorded in the catalog.)
+    2. When a finding is fixed or explicitly accepted, remove its row from `code-review.md` and fold any as-built behavior change into `software-design.md` / `software-requirements.md` per the usual sign-off rule.
+    3. Several §7 rows are stale entries in this roadmap and the design doc themselves (features documented as planned that are already implemented, and as-built claims for features that do not exist) — reconcile those as part of the pass, per this document's own sign-off rule.
+
+    **Acceptance criteria**: every row in `code-review.md` is resolved or explicitly accepted and documented; build warning-free and tests green.
+

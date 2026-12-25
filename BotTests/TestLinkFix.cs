@@ -870,7 +870,7 @@ namespace BotTests
         {
             var harness = new Harness();
             OptIn(harness.Database);
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
 
             await harness.Service.HandleMessageAsync(CreateMessage(CreateChannel(harness.Sends).Object, "https://x.com/a/status/1"));
             Assert.AreEqual(0, harness.Sends.Count);

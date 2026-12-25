@@ -75,7 +75,7 @@ All required keys are validated at startup: missing keys or an unreachable datab
 
 The Compose `backup` sidecar (from `scripts/backup/`) dumps the database on schedule into the shared `backups` volume — independently of the bot. Configured via `.env`: `BACKUP_INTERVAL` (86400 s), `BACKUP_CHECK_INTERVAL` (60 s — how often the scheduler wakes to check what is due), `BACKUP_RETENTION` (7), `BACKUP_TEST_INTERVAL` (2592000 s), and optional offsite push (`BACKUP_RCLONE_REMOTE` + `BACKUP_S3_*`). Each backup pass: dump → validate → prune (only after a good dump) → push offsite if configured → write `backups/.backup-status` (read by `!health` and the watchdog). On every wake it also checks whether a restore test is due — independent of the backup schedule, so a due test starts within about a minute — and then restores the newest dump into a scratch database to prove restorability.
 
-**Restore** — from Discord (healthy bot, bot-owner tier, DM-usable): `!backup` (on-demand dump), `!backups` (list), `!restorebackup <name>` then `!restorebackup <name> confirm` (maintenance mode while it runs). From the host (broken bot/database): `scripts/restore-backup.sh <dump-file>`.
+**Restore** — from Discord (healthy bot, bot-owner tier, DM-usable): `!backup` (on-demand dump), `!backups` (list), `!restorebackup <name>` then `!restorebackup <name> confirm` (maintenance mode while it runs). On-demand work is executed by the backup sidecar — the bot hands it over via request files on the shared volume and never runs pg tools itself. From the host (broken bot/database): `scripts/restore-backup.sh <dump-file>` (takes a safety dump first and puts it back if the restore fails).
 
 ## Health, watchdog & notifications
 

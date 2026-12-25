@@ -857,7 +857,7 @@ namespace BotTests
         public async Task LookupTools_DeclineDuringMaintenanceMode()
         {
             var harness = new ToolHarness();
-            harness.Maintenance.Enter();
+            harness.Maintenance.TryEnter();
             var tools = harness.CreateTools();
 
             McpToolResult profile = await tools.GetUserProfileAsync(GuildId, MemberId);

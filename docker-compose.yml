@@ -1,5 +1,4 @@
-# HambotV2: bot + PostgreSQL + backup sidecar. Copy .env.example to .env and fill in the values, then run:
-#   docker compose up -d --build
+# Copy .env.example to .env, fill in the values, then: docker compose up -d --build
 services:
   db:
     image: postgres:17
@@ -23,9 +22,7 @@ services:
     build:
       context: .
       dockerfile: HambotV2/Dockerfile
-      # The version pieces the bot embeds (design §3.9); deploy.sh exports both from the
-      # server clone. A plain `docker compose up --build` without them leaves the bot on
-      # the 0.0.0+unknown fallback.
+      # Version pieces the bot embeds (design §3.9); without them it reports 0.0.0+unknown.
       args:
         BOT_VERSION_TAG: ${BOT_VERSION_TAG:-}
         BOT_VERSION_COMMIT: ${BOT_VERSION_COMMIT:-}
@@ -36,23 +33,21 @@ services:
     environment:
       Secrets__BotToken: ${DISCORD_BOT_TOKEN:?Set DISCORD_BOT_TOKEN in .env}
       ConnectionStrings__DefaultConnection: "Server=db;Port=5432;Database=${POSTGRES_DB:-hambotdb};User Id=${POSTGRES_USER:-hambot};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
-      # Optional: the bot owner — the globally highest permission tier, above every guild (Permissions:BotOwnerDiscordId).
+      # Optional: the bot owner (highest permission tier).
       Permissions__BotOwnerDiscordId: ${BOT_OWNER_DISCORD_ID:-}
-      # The shared backup volume (design §5.2): the !backup/!backups/!restorebackup commands
-      # and the !health backup fields operate on the sidecar's dumps.
+      # Shared with the backup sidecar (design §5.2): dumps, status file, request files.
       Backups__Directory: /app/backups
-      # Optional: the default operator notification channel (runtime-overridable via !notifychannel, design §3.13).
+      # Seconds !backup/!restorebackup wait for the sidecar's result file.
+      Backups__RequestTimeoutSeconds: ${BACKUPS_REQUEST_TIMEOUT_SECONDS:-}
+      # Optional: operator notification channel (runtime override: !notifychannel, design §3.13).
       Notifications__ChannelId: ${NOTIFY_CHANNEL_ID:-}
-      # Optional watchdog tuning (defaults: 5-minute checks, 10-minute gateway-down threshold, hourly re-alerts).
+      # Optional watchdog tuning.
       Watchdog__CheckIntervalMinutes: ${WATCHDOG_CHECK_INTERVAL_MINUTES:-}
       Watchdog__GatewayDownAlertMinutes: ${WATCHDOG_GATEWAY_DOWN_ALERT_MINUTES:-}
       Watchdog__ReAlertMinutes: ${WATCHDOG_RE_ALERT_MINUTES:-}
-      # Optional: expose the administrative/configuration and user-scoped commands as
-      # Discord slash commands (design §3.15, default false).
+      # Optional: slash commands (design §3.15, default false).
       SlashCommands__Enabled: ${SLASH_COMMANDS_ENABLED:-}
-      # Optional: the operator-agent MCP endpoint (design §3.11, default off) — status, guild,
-      # messaging, and command tools for an agent on the deployment host. The API key is
-      # required when enabled; without it the endpoint stays down.
+      # Optional: the operator-agent MCP endpoint (design §3.11); needs MCP_API_KEY.
       Mcp__Enabled: ${MCP_ENABLED:-}
       Mcp__ApiKey: ${MCP_API_KEY:-}
       Mcp__ListenUri: ${MCP_LISTEN_URI:-}
@@ -96,16 +91,11 @@ services:
       ReactionHighscores__PostEditMinIntervalSeconds: ${REACTIONHIGHSCORES_POST_EDIT_MIN_INTERVAL_SECONDS:-}
     volumes:
       - backups:/app/backups
-    # The MCP endpoint's listen port, published loopback-only (design §3.11): an agent on the
-    # deployment host reaches http://127.0.0.1:2525/mcp while the internet cannot. Nothing
-    # listens on it while the endpoint is disabled.
+    # MCP endpoint port — loopback-only, so only the host can reach it (design §3.11).
     ports:
       - "127.0.0.1:2525:2525"
 
-  # Backup sidecar (design §5.2): backs the database up on
-  # schedule independently of the bot, validates each dump, prunes local retention, pushes
-  # offsite when configured, runs the periodic restore test, and writes the status file
-  # the bot's !health command and watchdog consume.
+  # Backup sidecar (design §5.2): scheduled backups, restore tests, on-demand requests; runs as the unprivileged backup user.
   backup:
     build:
       context: ./scripts/backup
@@ -124,9 +114,8 @@ services:
       BACKUP_CHECK_INTERVAL: ${BACKUP_CHECK_INTERVAL:-60}
       BACKUP_RETENTION: ${BACKUP_RETENTION:-7}
       BACKUP_TEST_INTERVAL: ${BACKUP_TEST_INTERVAL:-2592000}
-      # Offsite push (optional): an rclone remote path. With BACKUP_RCLONE_REMOTE set,
-      # the credentials below configure the rclone remote named "backup" via environment
-      # (RCLONE_CONFIG_BACKUP_*); e.g. BACKUP_RCLONE_REMOTE=backup:my-bucket/hambotv2.
+      BACKUP_REQUEST_MAX_AGE_MINUTES: ${BACKUP_REQUEST_MAX_AGE_MINUTES:-}
+      # Optional offsite push: rclone remote path; the credentials below configure the "backup" remote.
       BACKUP_RCLONE_REMOTE: ${BACKUP_RCLONE_REMOTE:-}
       RCLONE_CONFIG_BACKUP_TYPE: ${BACKUP_S3_TYPE:-s3}
       RCLONE_CONFIG_BACKUP_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
