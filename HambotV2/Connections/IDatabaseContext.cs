@@ -43,6 +43,18 @@ namespace HambotV2.Connections
 
         DbSet<DatabaseContext.ReactionHighscore> ReactionHighscores { get; }
 
+        DbSet<DatabaseContext.AssistAllowedUser> AssistAllowedUsers { get; }
+
+        DbSet<DatabaseContext.AssistUserSetting> AssistUserSettings { get; }
+
+        DbSet<DatabaseContext.AssistMessage> AssistMessages { get; }
+
+        DbSet<DatabaseContext.AssistMemory> AssistMemories { get; }
+
+        DbSet<DatabaseContext.AssistWatchTask> AssistWatchTasks { get; }
+
+        DbSet<DatabaseContext.AssistConnector> AssistConnectors { get; }
+
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     }
 }

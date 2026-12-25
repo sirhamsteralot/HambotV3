@@ -54,6 +54,9 @@ namespace BotTests
 
             public Task<byte[]> DownloadBytesAsync(string url, long maxBytes, CancellationToken cancellationToken = default)
                 => throw new NotSupportedException("the import command never downloads bytes");
+
+            public Task<string> DownloadTextValidatedAsync(string url, long maxBytes, Func<Uri, Task<bool>> allowTarget, CancellationToken cancellationToken = default)
+                => DownloadTextAsync(url, maxBytes, cancellationToken);
         }
 
         private static QuoteHarness Harness() => new();

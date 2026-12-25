@@ -9,16 +9,17 @@ namespace HambotV2.Llm
     {
         Presence,
         Bio,
-        Chat
+        Chat,
+        Assist
     }
 
     /// <summary>Surface names/tokens and their per-surface configuration keys, shared by the model resolution, the gate, and the commands.</summary>
     internal static class LlmSurfaces
     {
         /// <summary>All surfaces that make model calls.</summary>
-        public static readonly IReadOnlyList<LlmSurface> All = new[] { LlmSurface.Chat, LlmSurface.Presence, LlmSurface.Bio };
+        public static readonly IReadOnlyList<LlmSurface> All = new[] { LlmSurface.Chat, LlmSurface.Presence, LlmSurface.Bio, LlmSurface.Assist };
 
-        /// <summary>The lowercase surface token used in commands and as the usage-accounting feature name ("chat", "presence", "bio").</summary>
+        /// <summary>The lowercase surface token used in commands and as the usage-accounting feature name ("chat", "presence", "bio", "assist").</summary>
         public static string Token(LlmSurface surface) => surface.ToString().ToLowerInvariant();
 
         /// <summary>The <c>Llm:*</c> configuration key holding this surface's model (unset = inherit the global chain).</summary>
@@ -26,6 +27,7 @@ namespace HambotV2.Llm
         {
             LlmSurface.Chat => "Llm:Chat:Model",
             LlmSurface.Presence => "Llm:PresenceUpdates:Model",
+            LlmSurface.Assist => "Llm:Assist:Model",
             _ => "Llm:BioUpdates:Model"
         };
     }
@@ -60,6 +62,7 @@ namespace HambotV2.Llm
             {
                 LlmSurface.Presence => $"Reply with exactly one line of at most {ProfileLimits.MaxActivityTextLength} characters: the new activity text, and nothing else.",
                 LlmSurface.Chat => $"Reply with a single chat message of at most {LlmOutputValidator.MaxChannelMessageLength} characters; line breaks are allowed, and nothing else.",
+                LlmSurface.Assist => $"Reply with a single message of at most {LlmOutputValidator.MaxChannelMessageLength} characters; line breaks are allowed, and nothing else.",
                 _ => $"Reply with at most {ProfileLimits.MaxBioLength} characters: the new bio, and nothing else."
             };
             system.AppendLine(outputRule);
@@ -68,6 +71,12 @@ namespace HambotV2.Llm
             {
                 // The fixed participation instruction block: join the conversation as the bot.
                 system.AppendLine("You are participating in a Discord server conversation. Reply in chat as yourself: one message in your own voice, relevant to what was just said.");
+            }
+
+            if (input.Surface == LlmSurface.Assist)
+            {
+                // The personal-assist instruction block: a 1:1 personal assistant in DMs.
+                system.AppendLine("You are the user's personal assistant in a private direct-message conversation. Respond helpfully and directly as their personal AI. This is a 1:1 conversation, not a group chat.");
             }
 
             var messages = new List<LlmMessage> { new("system", system.ToString().TrimEnd()) };
@@ -81,6 +90,7 @@ namespace HambotV2.Llm
             messages.Add(new LlmMessage("user",
                 input.Surface == LlmSurface.Presence ? "Write the new activity text."
                     : input.Surface == LlmSurface.Chat ? "Write your reply to the conversation."
+                    : input.Surface == LlmSurface.Assist ? "Respond to the user's message."
                     : "Write the new bio."));
             return messages;
         }
