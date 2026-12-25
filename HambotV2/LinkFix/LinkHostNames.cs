@@ -3,11 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace HambotV2.LinkFix
 {
     /// <summary>
-    /// Hostname validation shared by the <c>!linkfixmap</c> arguments, the mapping snapshot
-    /// loader, and the rewriter: a bare hostname is trimmed and lowercased, then restricted to
-    /// <c>[a-z0-9.-]</c>, at most 253 characters, at least two labels, no empty label, and no
-    /// label starting or ending with a hyphen — so a scheme, path, port, userinfo, or wildcard
-    /// never reaches the mapping.
+    /// Hostname validation shared by the <c>!linkfixmap</c> arguments, the mapping snapshot loader, and the rewriter: a bare hostname is trimmed and lowercased, then restricted so a scheme, path, port, userinfo, or wildcard never reaches the mapping.
     /// </summary>
     internal static class LinkHostNames
     {

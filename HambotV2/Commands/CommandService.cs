@@ -18,64 +18,52 @@ namespace HambotV2.Commands
         /// <summary>Shared with the scheduled-message commands and the delivery loops; production DI supplies the one singleton.</summary>
         private readonly IScheduledDeliverySignal _deliverySignal;
 
-        /// <summary>Backup & stability dependencies, resolved by production DI and passed through the registration chain.</summary>
         private readonly IBackupManager? _backupManager;
         private readonly IMaintenanceMode? _maintenanceMode;
         private readonly INotificationPublisher? _notificationPublisher;
         private readonly INotificationChannelStore? _notificationChannelStore;
         private readonly IHealthSnapshotProvider? _healthSnapshotProvider;
 
-        /// <summary>Presence & profile identity dependencies, same treatment as the backup & stability set.</summary>
         private readonly IPresenceService? _presenceService;
         private readonly IHttpContentDownloader? _httpContentDownloader;
 
-        /// <summary>
-        /// The recurring-reminder limits, parsed from the optional <c>Reminders</c>
-        /// configuration section; defaults apply when no configuration is supplied (tests).
-        /// </summary>
+        /// <summary>Parsed from the optional <c>Reminders</c> section; defaults apply when no configuration is supplied (tests).</summary>
         private readonly ReminderSettings _reminderSettings;
 
-        /// <summary>
-        /// The quote-of-the-day deployment limit, parsed from the optional <c>QuoteOfTheDay</c>
-        /// configuration section; defaults apply when no configuration is supplied (tests).
-        /// </summary>
+        /// <summary>Parsed from the optional <c>QuoteOfTheDay</c> section; defaults apply when no configuration is supplied (tests).</summary>
         private readonly QuoteOfTheDaySettings _quoteOfTheDaySettings;
 
         /// <summary>The quote search backlog shared with the pagination button handler; production DI supplies the one singleton.</summary>
         private readonly QuoteSearchBacklog _quoteSearchBacklog;
 
-        /// <summary>Channel lookup over the shared gateway client, resolved by production DI; null keeps the registry usable in tests (channel validation is then skipped).</summary>
+        /// <summary>Null keeps the registry usable in tests (channel validation is then skipped).</summary>
         private readonly IGuildChannelLookup? _guildChannelLookup;
 
-        /// <summary>The LLM gate, resolved by production DI; null keeps the registry usable in tests (the LLM commands then report "not configured").</summary>
+        /// <summary>Null keeps the registry usable in tests (the LLM commands then report "not configured").</summary>
         private readonly ILlmGate? _llmGate;
 
-        /// <summary>The parsed <c>Llm</c> configuration section; defaults apply when no configuration is supplied (tests).</summary>
+        /// <summary>Parsed from the optional <c>Llm</c> section; defaults apply when no configuration is supplied (tests).</summary>
         private readonly LlmSettings _llmSettings;
 
-        /// <summary>The LLM update loop (manual <c>!llmupdate</c> trigger), resolved by production DI; null keeps the registry usable in tests.</summary>
+        /// <summary>The manual <c>!llmupdate</c> trigger; null keeps the registry usable in tests.</summary>
         private readonly ILlmUpdateService? _llmUpdateService;
 
-        /// <summary>The runtime LLM job intervals, resolved by production DI; null keeps the registry usable in tests (the command then derives them from the settings).</summary>
+        /// <summary>Null keeps the registry usable in tests (the command then derives the intervals from the settings).</summary>
         private readonly LlmRuntimeOptions? _runtimeOptions;
 
-        /// <summary>The link-repost mapping store, resolved by production DI; null keeps the registry usable in tests (the command then reports "not configured").</summary>
+        /// <summary>Null keeps the registry usable in tests (the command then reports "not configured").</summary>
         private readonly ILinkMappingStore? _linkMappingStore;
 
-        /// <summary>The link-repost bounds, parsed from the optional <c>LinkFix</c> configuration section; defaults apply when no configuration is supplied (tests).</summary>
+        /// <summary>Parsed from the optional <c>LinkFix</c> section; defaults apply when no configuration is supplied (tests).</summary>
         private readonly LinkFixSettings _linkFixSettings;
 
-        /// <summary>The reaction-highscore bounds, parsed from the optional <c>ReactionHighscores</c> configuration section; defaults apply when no configuration is supplied (tests).</summary>
+        /// <summary>Parsed from the optional <c>ReactionHighscores</c> section; defaults apply when no configuration is supplied (tests).</summary>
         private readonly ReactionHighscoresSettings _reactionHighscoresSettings;
 
-        /// <summary>The reaction-highscore intake/poster service, resolved by production DI; null keeps the registry usable in tests (the commands then report "not configured").</summary>
+        /// <summary>Null keeps the registry usable in tests (the commands then report "not configured").</summary>
         private readonly ReactionHighscoreService? _reactionHighscoreService;
 
-        /// <summary>
-        /// The signal defaults to an isolated instance, and the backup & stability and presence dependencies to null, which
-        /// keeps the registry usable in tests that do not exercise those features (the affected
-        /// commands then report "not configured" if actually executed).
-        /// </summary>
+        /// <summary>Optional dependencies default to null (the signal to an isolated instance), keeping the registry usable in tests; affected commands report "not configured" if executed.</summary>
         public CommandService(
             IScheduledDeliverySignal? deliverySignal = null,
             IBackupManager? backupManager = null,
@@ -131,8 +119,7 @@ namespace HambotV2.Commands
 
         public void RegisterCommand(string commandName, ICommand command)
         {
-            // The single chokepoint for the command contract: a command without help text, with a
-            // non-lowercase name, or with an invalid default tier never enters the registry.
+            // The single chokepoint for the command contract before a command enters the registry.
             if (string.IsNullOrWhiteSpace(commandName))
                 throw new ArgumentException("Command names must not be empty.", nameof(commandName));
 

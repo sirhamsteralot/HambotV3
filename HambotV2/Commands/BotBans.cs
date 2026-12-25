@@ -3,11 +3,7 @@ using HambotV2.Connections;
 
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// The shared bot-ban lookup: an expired temporary ban is lifted the moment a check
-    /// encounters it (the row is deleted), so no scheduled cleanup job exists — expiry
-    /// is enforced lazily, at read time.
-    /// </summary>
+    /// <summary>The shared bot-ban lookup: an expired temporary ban is lifted the moment a check encounters it (the row is deleted), so no scheduled cleanup job exists — expiry is enforced lazily, at read time.</summary>
     internal static class BotBans
     {
         /// <summary>The active ban record for the user in the guild, or null when none; an expired record is deleted on sight.</summary>
@@ -27,7 +23,6 @@ namespace HambotV2.Commands
             return ban;
         }
 
-        /// <summary>Short reply wording for a ban's lifetime: "permanent", or the absolute UTC expiry with the remaining time.</summary>
         public static string DescribeLifetime(DatabaseContext.BotBan ban, DateTimeOffset now)
         {
             if (ban.ExpiresAtUtc is not DateTimeOffset expires)

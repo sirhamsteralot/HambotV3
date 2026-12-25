@@ -5,13 +5,7 @@ using System.Text.Json;
 
 namespace BotTests
 {
-    /// <summary>
-    /// End-to-end tests for the backup sidecar scheduler (scripts/backup/run-backup.sh).
-    /// The script runs under bash with the pg tools, rclone, date, and sleep replaced by
-    /// test doubles on PATH: the doubles log every call, and a fake clock file drives all
-    /// time so multi-day schedules play out in milliseconds. The sleep double ends the
-    /// script via set -e with exit code 42 once the configured wake cap is reached.
-    /// </summary>
+    /// <summary>End-to-end tests for the backup sidecar scheduler (scripts/backup/run-backup.sh): the script runs under bash with the pg tools, rclone, date, and sleep replaced by test doubles on PATH that log every call, a fake clock file drives all time so multi-day schedules play out in milliseconds, and the sleep double ends the script via set -e with exit code 42 once the configured wake cap is reached.</summary>
     [TestClass]
     [SupportedOSPlatform("linux")]
     public sealed class TestBackupSidecar
@@ -46,8 +40,7 @@ namespace BotTests
         [TestMethod]
         public void Restore_Test_Becoming_Due_Mid_Interval_Starts_At_The_Next_Scheduler_Wake()
         {
-            // Last test 950s ago, test interval 1000s: due 50s in, while the next backup
-            // is ~100000s away. The old loop would have slept through the due time.
+            // Last test 950s ago, test interval 1000s: due 50s in, while the next backup is ~100000s away — the old loop would have slept through the due time.
             _harness.SeedMarker(T0 - 950);
             var result = _harness.Run(maxWakes: 10);
 
@@ -84,9 +77,7 @@ namespace BotTests
         [TestMethod]
         public void Startup_Shortly_Before_The_Due_Time_Runs_The_Test_Within_One_Check_Interval()
         {
-            // Due 10s after startup; the 60s check interval means the test starts at T0+60,
-            // 50s late — far inside the watchdog's 60-minute grace, where the old loop
-            // would have slept a full backup interval past the due time.
+            // Due 10s after startup; the 60s check interval means the test starts at T0+60, 50s late — far inside the watchdog's 60-minute grace, where the old loop would have slept a full backup interval past the due time.
             _harness.SeedMarker(T0 - 990);
             var result = _harness.Run(maxWakes: 4);
 
@@ -126,9 +117,7 @@ namespace BotTests
         [TestMethod]
         public void Restore_Tests_Never_Run_Concurrently_Or_Duplicate()
         {
-            // No marker: due on the first wake, then every 150s. With 60s wakes the due
-            // times land between wakes, so each test must run exactly once, at the first
-            // wake at or after its due time: T0, T0+180, T0+360.
+            // No marker: due on the first wake, then every 150s; with 60s wakes the due times land between wakes, so each test must run exactly once, at the first wake at or after its due time: T0, T0+180, T0+360.
             var result = _harness.Run(maxWakes: 8, new Dictionary<string, string>
             {
                 ["BACKUP_TEST_INTERVAL"] = "150",
@@ -177,8 +166,7 @@ namespace BotTests
                 Assert.AreEqual(Iso(T0), root.GetProperty("updatedAt").GetString());
             }
 
-            // Restart: the immediate backup runs again, but the seeded restore-test state
-            // must survive — the watchdog reads the file, not the sidecar's memory.
+            // Restart: the immediate backup runs again, but the seeded restore-test state must survive — the watchdog reads the file, not the sidecar's memory.
             var second = _harness.Run(maxWakes: 1);
             AssertCompleted(second);
             CollectionAssert.AreEqual(new[] { T0, T0 + 120 }, _harness.BackupTimes(), "the restart keeps the immediate-startup-backup behavior");

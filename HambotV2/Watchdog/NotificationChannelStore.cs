@@ -2,27 +2,18 @@ using HambotV2.Connections;
 
 namespace HambotV2.Watchdog
 {
-    /// <summary>
-    /// Resolves the operator notification channel: the runtime `BotSetting` override
-    /// persisted by `!notifychannel`, with the optional configuration key
-    /// `Notifications:ChannelId` as the default when no override exists. Reading and writing go
-    /// through fresh scopes, so this singleton never holds a DbContext.
-    /// </summary>
+    /// <summary>Resolves the operator notification channel: the runtime `BotSetting` override persisted by `!notifychannel`, with `Notifications:ChannelId` as the default; reading and writing go through fresh scopes, so this singleton never holds a DbContext.</summary>
     internal interface INotificationChannelStore
     {
         /// <summary>The effective channel id, or null when notifications degrade to logs and owner DMs.</summary>
         Task<ulong?> GetChannelIdAsync(CancellationToken cancellationToken = default);
 
-        /// <summary>
-        /// Persists the runtime channel override across restarts; null clears it, so the
-        /// configuration default (if any) applies again.
-        /// </summary>
+        /// <summary>Persists the runtime channel override across restarts; null clears it, so the configuration default (if any) applies again.</summary>
         Task SetChannelIdAsync(ulong? channelId, CancellationToken cancellationToken = default);
     }
 
     internal sealed class NotificationChannelStore : INotificationChannelStore
     {
-        /// <summary>The `BotSetting` key holding the runtime notification channel override.</summary>
         internal const string ChannelSettingKey = "NotificationChannelId";
 
         private readonly IServiceScopeFactory _scopeFactory;
@@ -43,7 +34,6 @@ namespace HambotV2.Watchdog
             if (!string.IsNullOrEmpty(stored) && ulong.TryParse(stored, out ulong runtimeChannel))
                 return runtimeChannel;
 
-            // The configuration default applies when no runtime override exists.
             return ulong.TryParse(_configuration["Notifications:ChannelId"], out ulong configuredChannel)
                 ? configuredChannel
                 : null;
@@ -57,8 +47,7 @@ namespace HambotV2.Watchdog
             var setting = await database.BotSettings.FindAsync(new object[] { ChannelSettingKey }, cancellationToken);
             if (channelId is null)
             {
-                // "clear": the stored override is removed, so the configuration default (if any)
-                // applies again — nothing is persisted that would shadow it.
+                // "clear" removes the stored override so the configuration default (if any) applies again — nothing is persisted that would shadow it.
                 if (setting is not null)
                     database.BotSettings.Remove(setting);
             }

@@ -34,8 +34,7 @@ namespace HambotV2.Connections
             _reactionHighscoreService = reactionHighscoreService;
             _chatParticipationService = chatParticipationService;
             _logFormat = configuration["BotConfiguration:LogFormat"]!;
-            // The client comes from DI (shared with ReminderDmSender, container-owned);
-            // its gateway intents are configured once at the composition root.
+            // The client comes from DI (shared with ReminderDmSender, container-owned); its gateway intents are configured once at the composition root.
             _client = client;
         }
 
@@ -48,26 +47,20 @@ namespace HambotV2.Connections
             _client.Disconnected += OnDisconnected;
             _client.MessageReceived += OnMessageReceived;
 
-            // Slash surface: subscribing before the first connect means the
-            // registration pass runs as soon as the gateway is ready; disabled by default.
+            // Slash surface: subscribing before the first connect means the registration pass runs as soon as the gateway is ready; disabled by default.
             if (_slashCommandService.Enabled)
                 _slashCommandService.Attach();
 
-            // Button pagination: attached unconditionally — the previous/next buttons
-            // ride on text-surface messages too, not only interaction replies.
+            // Button pagination: attached unconditionally — the previous/next buttons ride on text-surface messages too, not only interaction replies.
             _buttonPaginationService.Attach();
 
-            // Link reposts: also unconditional — the per-guild opt-in is checked per message, so a
-            // guild that never enabled the feature costs one string check.
+            // Link reposts: also unconditional — the per-guild opt-in is checked per message, so a guild that never enabled the feature costs one string check.
             _embedLinkRepostService.Attach(_client);
 
-            // Reaction highscores: unconditional too — the per-guild tracked-emoji set is checked per
-            // event, so a guild that tracks nothing costs one database read only for matching emojis.
+            // Reaction highscores: unconditional too — the per-guild tracked-emoji set is checked per event, so a guild that tracks nothing costs one database read only for matching emojis.
             _reactionHighscoreService.Attach(_client);
 
-            // Chat participation: unconditional — the per-guild opt-in is checked per message, so a
-            // guild that never enabled it costs one database read; without an Llm:ApiKey the
-            // service's handlers no-op through the gate.
+            // Chat participation: unconditional — the per-guild opt-in is checked per message, so a guild that never enabled it costs one database read; without an Llm:ApiKey the service's handlers no-op through the gate.
             _chatParticipationService.Attach();
 
             await _client.LoginAsync(TokenType.Bot, _configuration["Secrets:BotToken"]);
@@ -94,9 +87,7 @@ namespace HambotV2.Connections
         }
 
         /// <summary>
-        /// Stops the gateway and logs the Discord client out. Runs on every exit path of
-        /// <see cref="ExecuteAsync"/>, so the bot never dies mid-connection without a clean
-        /// logout.
+        /// Runs on every exit path of <see cref="ExecuteAsync"/>, so the bot never dies mid-connection without a clean logout.
         /// </summary>
         private async Task ShutdownAsync()
         {
@@ -117,23 +108,18 @@ namespace HambotV2.Connections
             }
             finally
             {
-                // The DI container owns and disposes the shared client after the hosted services
-                // stop; this only logs out and stops the gateway.
+                // The DI container owns and disposes the shared client after the hosted services stop; this only logs out and stops the gateway.
                 _logger.LogInformation("Discord connection shut down cleanly.");
             }
         }
 
         private async Task OnMessageReceived(SocketMessage message)
         {
-            // The gateway delivers the bot's own messages (and other bots'/webhooks') too. Without
-            // this guard the bot would re-process its own replies that start with the command
-            // identifier — e.g. the !help detail output — and answer itself.
+            // The gateway delivers the bot's own messages (and other bots'/webhooks') too; without this guard the bot would re-process its own command replies and answer itself.
             if (message.Author.IsBot || message.Author.IsWebhook)
                 return;
 
-            // Each guild's effective identifier decides which messages are command invocations;
-            // direct messages use the global default (DM commands run in the DM scope,
-            // see CommandHandler).
+            // Each guild's effective identifier decides which messages are command invocations; direct messages use the global default (DM scope, see CommandHandler).
             string identifier = message.Channel is SocketGuildChannel guildChannel
                 ? _guildSettingsService.GetCommandIdentifier(guildChannel.Guild.Id)
                 : _guildSettingsService.GlobalCommandIdentifier;

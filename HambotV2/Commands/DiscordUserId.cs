@@ -1,9 +1,6 @@
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// Parses a Discord user argument that may be a raw numeric id or a mention:
-    /// Discord renders mentions as <c>&lt;@id&gt;</c> or the legacy <c>&lt;@!id&gt;</c>.
-    /// </summary>
+    /// <summary>Parses a Discord user argument that may be a raw numeric id or a mention: Discord renders mentions as <c>&lt;@id&gt;</c> or the legacy <c>&lt;@!id&gt;</c>.</summary>
     internal static class DiscordUserId
     {
         public static bool TryParse(string argument, out ulong discordId)

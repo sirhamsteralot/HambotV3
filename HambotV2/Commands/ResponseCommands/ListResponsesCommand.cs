@@ -4,10 +4,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.ResponseCommands
 {
-    /// <summary>
-    /// Lists the invoking guild's custom response names alphabetically; everyone by
-    /// default, declining in direct messages.
-    /// </summary>
     internal class ListResponsesCommand : ICommand
     {
         public string Name => "listresponses";

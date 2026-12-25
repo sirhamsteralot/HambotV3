@@ -7,9 +7,8 @@ using System.Diagnostics;
 namespace HambotV2.Commands
 {
     /// <summary>
-    /// Per-message command pipeline: resolve the command with the guild's identifier, check
-    /// permissions, check the cooldown, execute. Any failure is contained to this message — it is
-    /// logged and answered with a generic reply, and the pipeline stays usable for the next one.
+    /// Per-message command pipeline; any failure is contained to this message — logged and answered
+    /// with a generic reply, and the pipeline stays usable for the next one.
     /// </summary>
     internal sealed class CommandHandler : ICommandHandler
     {
@@ -64,8 +63,7 @@ namespace HambotV2.Commands
 
             try
             {
-                // A null guild id marks the DM scope: the user acts at owner tier, commands
-                // require their built-in default tiers, and no per-guild state is read or written.
+                // A null guild id marks the DM scope: owner-tier user, built-in default tiers, no per-guild state read or written.
                 var guildChannel = message.Channel as IGuildChannel;
                 guildId = guildChannel?.GuildId;
 
@@ -73,17 +71,14 @@ namespace HambotV2.Commands
                     ? _guildSettingsService.GetCommandIdentifier(guild)
                     : _guildSettingsService.GlobalCommandIdentifier;
 
-                // The guild owner and the configured bot owner hold implicit tiers (owner /
-                // bot owner) that need no database entry.
+                // The guild owner and the configured bot owner hold implicit tiers that need no database entry.
                 var overrides = new TierOverrides
                 {
                     GuildOwnerId = guildChannel?.Guild.OwnerId,
                     BotOwnerId = ParseConfiguredDiscordId(_configuration["Permissions:BotOwnerDiscordId"])
                 };
 
-                // The MCP run_command invocation is the operator's agent: its virtual user
-                // acts at the guild's operator-agent tier — the lowest tier unless the guild
-                // raised it.
+                // The MCP run_command invocation is the operator's agent: its virtual user acts at the guild's operator-agent tier — the lowest tier unless the guild raised it.
                 if (message is VirtualCommandMessage { OperatorAgentUserId: { } operatorAgentUserId })
                 {
                     overrides = overrides with
@@ -95,10 +90,7 @@ namespace HambotV2.Commands
                     };
                 }
 
-                // A bot ban silences the user entirely in this guild: the invocation is dropped
-                // before any resolution, permission check, or dispatch — and without a reply, so
-                // an abuser gets no surface. The implicit owner tiers and the operator agent are
-                // exempt: their records would be inert and a lockout unfixable from chat.
+                // A bot ban drops the invocation before any resolution or reply, so an abuser gets no surface; the implicit owner tiers and the operator agent are exempt so a lockout stays fixable from chat.
                 if (guildId is ulong banGuildId
                     && message is not VirtualCommandMessage { OperatorAgentUserId: not null }
                     && message.Author.Id != overrides.GuildOwnerId
@@ -111,8 +103,7 @@ namespace HambotV2.Commands
 
                 if (_commandService.TryGetCommand(message.Content, identifier, out command))
                 {
-                    // Maintenance mode: while a backup restore replaces the database, every
-                    // command declines except the restore command finishing its own confirmation.
+                    // Maintenance mode: while a backup restore replaces the database, every command declines except the restore command finishing its own confirmation.
                     if (_maintenanceMode?.IsActive == true && command.Name != BackupCommands.RestoreBackupCommand.CommandName)
                     {
                         await message.Channel.SendMessageAsync(MaintenanceNotice);
@@ -124,15 +115,11 @@ namespace HambotV2.Commands
                     return outcome;
                 }
 
-                // Identifier-only messages (a bare "!") are ignored; only unknown command
-                // names are answered.
+                // Identifier-only messages (a bare "!") are ignored; only unknown command names are answered.
                 if (_commandService.IsIdentifierOnlyMessage(message.Content, identifier))
                     return outcome;
 
-                // Custom-response fallback: before the "unavailable" reply, a guild
-                // message's command token is checked against the invoking guild's custom
-                // responses. Built-ins always win — this branch only runs after the built-in
-                // lookup failed. Direct messages keep the plain "unavailable" reply.
+                // Custom-response fallback: only after the built-in lookup failed and only in guilds — built-ins always win, DMs keep the plain "unavailable" reply.
                 if (CommandParsing.TryGetCommandName(message.Content, identifier, out string token))
                 {
                     if (guildId is ulong guildIdValue)
@@ -146,11 +133,7 @@ namespace HambotV2.Commands
                         }
                     }
 
-                    // With no built-in and no custom response under the token, one close
-                    // runnable candidate is suggested — tier-filtered first, so nothing above
-                    // the invoker's tier is revealed. The suggestion is part of the channel
-                    // reply, so virtual invocations capture it like any other; the audit
-                    // event stays UnknownCommand.
+                    // One close runnable candidate is suggested, tier-filtered so nothing above the invoker's tier is revealed; the audit event stays UnknownCommand.
                     string? suggestion = await CommandSuggestions.FindBestAsync(guildId, message.Author.Id, overrides, token, _commandService, _permissionsService, _databaseContext);
                     await message.Channel.SendMessageAsync(suggestion is null
                         ? "The requested command is unavailable"
@@ -170,8 +153,7 @@ namespace HambotV2.Commands
                 outcome = CommandOutcome.Failed;
                 _logger.LogError(ex, "Command '{commandName}' failed while processing message: {content}", command?.Name ?? responseName ?? "unknown", message.Content);
 
-                // The failure is also posted to the operator notification channel when one is
-                // configured; the publisher rate-limits and never throws back.
+                // The failure is also posted to the operator notification channel when one is configured; the publisher rate-limits and never throws back.
                 if (_notificationPublisher is not null)
                 {
                     await _notificationPublisher.PublishAsync(
@@ -191,16 +173,13 @@ namespace HambotV2.Commands
             }
             finally
             {
-                // The single audit event per message; message content is deliberately absent
-                // from it (only the failure path above logs the content). A dispatched custom
-                // response logs its name as the CommandName.
+                // The single audit event per message; message content is deliberately absent (only the failure path logs it), and a dispatched custom response logs its name as the CommandName.
                 _logger.LogInformation(
                     "Command {CommandName} handled with outcome {Outcome} for user {UserId} in guild {GuildId}, channel {ChannelId} within {DurationMs} ms",
                     command?.Name ?? responseName, outcome, message.Author.Id, guildId, message.Channel.Id, stopwatch.Elapsed.TotalMilliseconds);
             }
         }
 
-        /// <summary>Executes a built-in command through the permission and cooldown gates; returns the outcome for the audit event.</summary>
         private async Task<CommandOutcome> ExecuteBuiltInCommandAsync(IMessage message, ulong? guildId, string identifier, TierOverrides overrides, ICommand command)
         {
             var permissionCheck = await _permissionsService.CheckUserPermissions(message.Author.Id, guildId, overrides, command, _databaseContext);
@@ -210,8 +189,7 @@ namespace HambotV2.Commands
                 return CommandOutcome.DeniedPermission;
             }
 
-            // Runs after the permission check and reuses the effective tier it already
-            // computed, so the cooldown window cannot be bypassed via the tier lookups.
+            // Runs after the permission check and reuses the effective tier it already computed, so the cooldown window cannot be bypassed via the tier lookups.
             var cooldownCheck = _cooldownService.TryBeginInvocation(guildId, message.Author.Id, command.Name, permissionCheck.UserEffectiveTier, _databaseContext);
             if (!cooldownCheck.IsAllowed)
             {
@@ -224,12 +202,7 @@ namespace HambotV2.Commands
         }
 
         /// <summary>
-        /// Dispatches a custom response when the guild defines one under the given name;
-        /// returns null when it does not (the caller falls through to the "unavailable" reply).
-        /// The invocation goes through the same checks as a built-in, in the same order:
-        /// the permission check — required tier from the (guild, name) CommandMetaData override,
-        /// default 0 — then the cooldown, keyed on the response name so it throttles independently
-        /// of any built-in. Denial and throttle replies are the built-in ones.
+        /// Dispatches a custom response when the guild defines one under the given name; returns null when it does not. Same checks as a built-in, in the same order, with the cooldown keyed on the response name so it throttles independently of any built-in.
         /// </summary>
         private async Task<CommandOutcome?> TryDispatchCustomResponseAsync(IMessage message, ulong guildId, TierOverrides overrides, string responseName)
         {
@@ -263,7 +236,6 @@ namespace HambotV2.Commands
             return CommandOutcome.Executed;
         }
 
-        /// <summary>The shared throttle reply for built-in and custom-response dispatch.</summary>
         private static async Task SendThrottleReplyAsync(IMessage message, CooldownCheck cooldownCheck)
         {
             int remainingSeconds = Math.Max(1, (int)Math.Ceiling(cooldownCheck.RemainingWait.TotalSeconds));
@@ -273,8 +245,7 @@ namespace HambotV2.Commands
 
         public void Dispose()
         {
-            // The handler is created per message; its transient DatabaseContext would otherwise be
-            // disposed only when the root provider shuts down, leaking connections across messages.
+            // The handler is created per message; without this its transient DatabaseContext would be disposed only at root-provider shutdown, leaking connections across messages.
             _databaseContext.Dispose();
         }
 

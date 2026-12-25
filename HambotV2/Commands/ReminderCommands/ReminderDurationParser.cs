@@ -4,14 +4,7 @@ using System.Text.RegularExpressions;
 namespace HambotV2.Commands.ReminderCommands
 {
     /// <summary>
-    /// The shared duration parser for the duration-taking commands (<c>remindme</c>'s one-shot and
-    /// recurring forms, the quote-of-the-day's due time and interval):
-    /// number+unit tokens in compact (<c>10d</c>) and spaced (<c>10 d</c>) form — units
-    /// <c>s</c>/<c>m</c>/<c>h</c>/<c>d</c>/<c>w</c> accepted case-insensitively, with common
-    /// abbreviations (<c>sec</c>, <c>min</c>, <c>hr</c>, <c>wk</c>, and their plurals) and long
-    /// forms (<c>second</c> … <c>week</c>) — with multiple tokens summed. A pure helper with no
-    /// Discord or database surface, so it is directly unit-testable: one shared
-    /// parser instead of per-command parsing).
+    /// The shared duration parser for the duration-taking commands (<c>remindme</c>'s one-shot and recurring forms, the quote-of-the-day's due time and interval); a pure helper, directly unit-testable.
     /// </summary>
     internal static partial class ReminderDurationParser
     {
@@ -19,11 +12,7 @@ namespace HambotV2.Commands.ReminderCommands
         private static partial Regex CompactDurationToken();
 
         /// <summary>
-        /// Tries to parse the duration from the leading arguments. On success,
-        /// <paramref name="consumedTokens"/> is the number of leading arguments that carried the
-        /// duration — the reminder message starts at that index — and the total is positive.
-        /// The first argument that is not a duration token ends the duration; anything
-        /// unparsable at position 0 makes the whole parse fail.
+        /// Tries to parse the duration from the leading arguments; on success <paramref name="consumedTokens"/> is how many leading arguments carried the duration (the message starts at that index) and the total is positive.
         /// </summary>
         public static bool TryParse(CommandArguments arguments, out TimeSpan duration, out int consumedTokens)
         {
@@ -31,11 +20,7 @@ namespace HambotV2.Commands.ReminderCommands
         }
 
         /// <summary>
-        /// Parses exactly one duration token (compact <c>10d</c> or spaced <c>10 d</c>) without
-        /// summing what follows — the single-duration form a command needs when a second duration
-        /// comes after it, e.g. the quote-of-the-day's <c>&lt;due time&gt; &lt;interval&gt;</c>
-        /// arguments. The total is positive; <paramref name="consumedTokens"/> counts from the
-        /// arguments' start.
+        /// Parses exactly one duration token without summing what follows — the single-duration form needed when a second duration comes after it, e.g. the quote-of-the-day's &lt;due time&gt; &lt;interval&gt;.
         /// </summary>
         public static bool TryParseFirst(CommandArguments arguments, int startIndex, out TimeSpan duration, out int consumedTokens)
         {
@@ -53,10 +38,7 @@ namespace HambotV2.Commands.ReminderCommands
         }
 
         /// <summary>
-        /// Same parse starting at <paramref name="startIndex"/> — the recurring form's interval
-        /// begins after the leading <c>every</c> token. <paramref name="consumedTokens"/>
-        /// counts from the arguments' start, so the message still starts at
-        /// <c><paramref name="startIndex"/> + consumedTokens</c>.
+        /// Same parse starting at <paramref name="startIndex"/> — the recurring form's interval begins after the leading <c>every</c> token; <paramref name="consumedTokens"/> counts from the arguments' start.
         /// </summary>
         public static bool TryParse(CommandArguments arguments, int startIndex, out TimeSpan duration, out int consumedTokens)
         {
@@ -71,8 +53,7 @@ namespace HambotV2.Commands.ReminderCommands
                 consumedTokens += tokensConsumed;
             }
 
-            // No maximum by requirement — but the TimeSpan type itself caps at ~29,000
-            // years; anything beyond that is treated as unparsable instead of overflowing.
+            // The TimeSpan type itself caps at ~29,000 years; anything beyond that is treated as unparsable instead of overflowing.
             if (consumedTokens == 0 || totalSeconds <= 0 || totalSeconds > TimeSpan.MaxValue.TotalSeconds)
             {
                 consumedTokens = 0;
@@ -83,7 +64,6 @@ namespace HambotV2.Commands.ReminderCommands
             return true;
         }
 
-        /// <summary>Parses one duration token: compact (<c>10d</c>) or spaced (<c>10 d</c>) form.</summary>
         private static bool TryParseDurationToken(CommandArguments arguments, int index, out double seconds, out int consumedTokens)
         {
             seconds = 0;
@@ -104,7 +84,6 @@ namespace HambotV2.Commands.ReminderCommands
                 return true;
             }
 
-            // Spaced form: a bare number followed by a unit token.
             if (TryParseCount(token, out long spacedCount)
                 && arguments.Get(index + 1) is string unitToken
                 && TryParseUnit(unitToken, out double spacedUnitSeconds))

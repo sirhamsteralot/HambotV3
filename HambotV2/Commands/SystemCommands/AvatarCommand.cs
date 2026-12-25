@@ -4,9 +4,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.SystemCommands
 {
     /// <summary>
-    /// Manages the bot's profile picture: show URL, set from one attachment or an image
-    /// URL (per guild plus globally), `reset` falls back to the application default. Tier 4,
-    /// DM-usable, not persisted.
+    /// Manages the bot's profile picture: show URL, set from one attachment or an image URL (per guild plus globally), or <c>reset</c> to fall back to the application default; not persisted.
     /// </summary>
     internal sealed class AvatarCommand : ProfileImageCommandBase
     {

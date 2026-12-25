@@ -5,11 +5,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>
-    /// Immediately runs an LLM update for one surface (presence or bio) — both when the
-    /// argument is omitted — regardless of the scheduled-job flags, but still through the
-    /// gate (kill switch, daily budget, accounting). Bot-owner tier, DM-usable.
-    /// </summary>
+    /// <summary>Immediately runs an LLM update for one surface (both when the argument is omitted), regardless of the scheduled-job flags but still through the gate (kill switch, daily budget, accounting). Bot-owner tier, DM-usable.</summary>
     internal sealed class LlmUpdateCommand : ICommand
     {
         private readonly ILlmUpdateService? _updates;

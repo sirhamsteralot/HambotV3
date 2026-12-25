@@ -5,11 +5,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>
-    /// The per-guild chat-context opt-in: when on, an LLM update triggered from this
-    /// server includes recent messages from this server's readable channels only; off (the
-    /// default) means no chat is read. Admin tier, guild-only.
-    /// </summary>
+    /// <summary>Per-guild chat-context opt-in: when on, an LLM update triggered from this server includes its recent messages; off (the default) reads no chat. Admin tier, guild-only.</summary>
     internal sealed class LlmContextCommand : ICommand
     {
         public string Name => "llmcontext";
@@ -18,13 +14,11 @@ namespace HambotV2.Commands.LlmCommands
         public int DefaultPermissionTier => PermissionTier.Admin;
         public CommandCategory Category => CommandCategory.Llm;
 
-        /// <summary>Slash surface: the operation stays free-form, parsing as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Omit to show the state, or: on, off");
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // The opt-in is per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("The 'llmcontext' setting is per-server and only available in servers.");

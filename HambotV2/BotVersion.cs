@@ -3,12 +3,7 @@ using System.Reflection;
 namespace HambotV2
 {
     /// <summary>
-    /// The bot's version: the raw release tag and commit hash embedded at build time
-    /// by the MSBuild target in <c>HambotV2.csproj</c>, formatted into the reported version
-    /// string by <see cref="Format"/> — pure string logic, separately unit-tested.
-    /// It is the single source for the <c>!version</c> command and the startup log line,
-    /// so the two can never disagree. The metadata lives in this assembly (not the
-    /// entry assembly), so the value is correct however the bot is hosted.
+    /// The bot's version, embedded at build time by the MSBuild target in <c>HambotV2.csproj</c>; the single source for the <c>!version</c> command and the startup log line, so the two can never disagree.
     /// </summary>
     internal static class BotVersion
     {
@@ -45,11 +40,7 @@ namespace HambotV2
         }
 
         /// <summary>
-        /// Pure tag→version formatting: strips the tag's "v" prefix and joins it with
-        /// the commit hash as semver build metadata. Fallbacks: no tag →
-        /// <see cref="UntaggedSemver"/>, no commit hash → <see cref="UnknownCommit"/> — so a
-        /// build never misidentifies its code as a released one. Inputs are trimmed because
-        /// MSBuild's Exec output capture can carry trailing line-ending characters.
+        /// Formats tag + commit as semver build metadata; inputs are trimmed because MSBuild's Exec output capture can carry trailing line-ending characters.
         /// </summary>
         internal static string Format(string? tag, string? commitHash)
         {

@@ -3,12 +3,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>
-    /// Shows or sets the permission tier a command requires. Escalation guard: the
-    /// invoking user may only assign required tiers strictly below their own effective tier, and
-    /// only to commands whose current required tier is strictly below their own — so nobody can
-    /// unlock or lock commands at or above their own level.
-    /// </summary>
+    /// <summary>Shows or sets a command's required tier. Escalation guard: the invoking user may only assign tiers strictly below their own effective tier, and only to commands whose current required tier is strictly below their own.</summary>
     internal class CommandPermission : ICommand
     {
         public string Name => "commandpermission";
@@ -17,7 +12,6 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.Admin;
         public CommandCategory Category => CommandCategory.PermissionsAndSettings;
 
-        /// <summary>Slash surface: the command name typed, the tier picked as an integer.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand => new(
         [
             new ApplicationCommandOption("command", "The command whose required tier to show or set", ApplicationCommandOptionKind.Text),
@@ -26,7 +20,6 @@ namespace HambotV2.Commands.SystemCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Command tiers are per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server state and is only available in servers");

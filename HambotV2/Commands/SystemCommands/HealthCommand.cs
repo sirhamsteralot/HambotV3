@@ -4,13 +4,7 @@ using HambotV2.Watchdog;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>
-    /// Reports the bot's operational state: build version, uptime, gateway state, database
-    /// reachability, backup and restore-test status, pending reminder count, the configured
-    /// notification channel, and the MCP endpoint state — one in-channel report from the single
-    /// health snapshot provider. Bot-owner tier by default, usable in direct messages
-    /// (no guild state is read).
-    /// </summary>
+    /// <summary>Reports the bot's operational state as one in-channel report from the single health snapshot provider; bot-owner tier, usable in direct messages (no guild state is read).</summary>
     internal sealed class HealthCommand : ICommand
     {
         private readonly IHealthSnapshotProvider? _healthProvider;
@@ -26,7 +20,6 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.BackupsAndStability;
 
-        /// <summary>Slash surface: administrative, no arguments.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand => ApplicationCommandDeclaration.NoArguments;
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)

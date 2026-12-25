@@ -1,10 +1,6 @@
 namespace HambotV2.Mcp
 {
-    /// <summary>
-    /// The MCP endpoint's operator-facing state for the health snapshot:
-    /// set once at startup by the hosted service, e.g. "disabled (Mcp:Enabled is false)"
-    /// or "listening at http://0.0.0.0:2525/mcp".
-    /// </summary>
+    /// <summary>The MCP endpoint's operator-facing state for the health snapshot, set once at startup by the hosted service (e.g. "disabled (Mcp:Enabled is false)" or "listening at http://0.0.0.0:2525/mcp").</summary>
     internal interface IMcpEndpointStatus
     {
         string State { get; }

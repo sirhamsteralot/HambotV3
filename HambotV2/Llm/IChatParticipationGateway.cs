@@ -4,10 +4,7 @@ using Discord.WebSocket;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The narrow gateway seam for chat participation: the bot's own identity (id and per-guild
-    /// names, read live from the gateway cache per message so a rename applies from the next
-    /// message), channel resolution for the periodic trigger, and the message subscription.
-    /// Behind an interface so the service is unit-testable without a live connection.
+    /// The gateway seam for chat participation; the bot's identity is read live from the gateway cache per message, so a rename applies from the next message. Behind an interface so the service is unit-testable without a live connection.
     /// </summary>
     internal interface IChatParticipationGateway
     {
@@ -20,7 +17,6 @@ namespace HambotV2.Llm
         /// <summary>The message channel of the given guild/channel id, or null when it is gone or not a message channel.</summary>
         IMessageChannel? GetChannel(ulong guildId, ulong channelId);
 
-        /// <summary>Subscribes the handler to the gateway's MessageReceived event.</summary>
         void AttachMessageReceived(Func<IMessage, Task> handler);
     }
 

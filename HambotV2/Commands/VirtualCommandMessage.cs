@@ -2,13 +2,7 @@ using Discord;
 
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// The virtual <see cref="IMessage"/> of a non-gateway invocation: it carries the invoking
-    /// user, origin channel, timestamp, and the equivalent text command line, so the real
-    /// command pipeline runs unchanged — tiers, cooldowns, audit, and errors included.
-    /// Everything the pipeline and commands do not use is absent: no attachments, no
-    /// reactions, no embeds.
-    /// </summary>
+    /// <summary>The virtual <see cref="IMessage"/> of a non-gateway invocation: it carries the invoking user, origin channel, timestamp, and the equivalent text command line, so the real command pipeline runs unchanged; everything the pipeline does not use is absent.</summary>
     internal sealed class VirtualCommandMessage : IMessage
     {
         public VirtualCommandMessage(IUser author, IMessageChannel channel, string content, DateTimeOffset timestamp, ulong? operatorAgentUserId = null)

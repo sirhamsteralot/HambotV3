@@ -64,7 +64,7 @@ echo "==> Deploying commit ${commit} (Jenkins build #${build_number})"
 # The version the deployed bot must report (§3.9): raw release tag + commit hash for the
 # exact commit being deployed, read here — the Docker build stage has no .git — and passed
 # to the image build as MSBuild properties. An untagged deploy leaves the tag empty and the
-# bot reports the 0.0.0+<hash> fallback (FR-76); expected_version mirrors the bot's own
+# bot reports the 0.0.0+<hash> fallback; expected_version mirrors the bot's own
 # formatting for the startup-log verification below.
 bot_version_tag="$(git describe --tags --match 'v*' --abbrev=0 "$commit" 2>/dev/null || true)"
 bot_version_commit="$(git rev-parse --short=7 "$commit")"

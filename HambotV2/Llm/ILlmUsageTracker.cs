@@ -3,11 +3,7 @@ namespace HambotV2.Llm
     /// <summary>One feature's usage for the current UTC day.</summary>
     internal sealed record LlmFeatureUsage(int Requests, int InputTokens, int OutputTokens);
 
-    /// <summary>
-    /// In-memory usage accounting: per feature per UTC day (requests, tokens in/out) plus the
-    /// consecutive-failure counter the watchdog alerts on. The UTC day rolls over via the
-    /// injected <see cref="TimeProvider"/>; a restart simply restores the configured state.
-    /// </summary>
+    /// <summary>In-memory usage accounting: per feature per UTC day (requests, tokens in/out) plus the consecutive-failure counter the watchdog alerts on; the UTC day rolls over via the injected <see cref="TimeProvider"/>.</summary>
     internal interface ILlmUsageTracker
     {
         void Record(string feature, int inputTokens, int outputTokens);

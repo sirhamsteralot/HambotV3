@@ -3,12 +3,7 @@ namespace HambotV2.LinkFix
     /// <summary>One rewritten URL with the path shape it came from — the Reddit video gate needs to know which site a link belongs to.</summary>
     internal sealed record RewrittenLink(string Url, LinkPathShape Shape);
 
-    /// <summary>
-    /// The purely textual rewrite: message text plus the effective mapping in, the distinct
-    /// rewritten URLs out. Nothing is fetched, resolved, or validated — a rewrite is a host swap,
-    /// because every mirror serves the origin's own path. Only URLs are ever written into the
-    /// repost; the rest of the message is not touched.
-    /// </summary>
+    /// <summary>Purely textual rewrite — nothing is fetched, resolved, or validated; a rewrite is a host swap because every mirror serves the origin's own path. Only URLs are written into the repost.</summary>
     internal static class LinkRewriter
     {
         /// <summary>Discord's message limit: the repost is one message and is never split.</summary>
@@ -20,11 +15,7 @@ namespace HambotV2.LinkFix
         /// <summary>X's own routes: they look like <c>/&lt;user&gt;/status/&lt;id&gt;</c> but are not posts.</summary>
         private static readonly string[] XReservedFirstSegments = ["i", "intent", "share", "search", "hashtag"];
 
-        /// <summary>
-        /// The textual gate: true when the message carries at least one URL whose host is an
-        /// origin of the mapping — so an opted-in guild's database is never read for an ordinary
-        /// message.
-        /// </summary>
+        /// <summary>True when the content carries a URL whose host is a mapping origin — so an opted-in guild's database is never read for an ordinary message.</summary>
         public static bool HasMappableLink(string content, LinkMapping mapping)
         {
             foreach (LinkUrl link in EnumerateLinks(content))
@@ -39,12 +30,7 @@ namespace HambotV2.LinkFix
         /// <summary>Every URL in the content — what Discord may unfurl on its own, reposted or not.</summary>
         public static int CountLinks(string content) => EnumerateLinks(content).Count();
 
-        /// <summary>
-        /// Rewrites every eligible URL: scheme forced to <c>https</c>, host replaced by the
-        /// origin's mirror host, path, query, and fragment kept verbatim; duplicates collapse on
-        /// the rewritten URL, first appearance wins the order, and the tail is dropped past
-        /// <paramref name="maxLinks"/> or Discord's message limit.
-        /// </summary>
+        /// <summary>Scheme forced to <c>https</c>, host swapped to the mirror, path/query/fragment verbatim; duplicates collapse (first appearance wins), the tail dropped past <paramref name="maxLinks"/> or Discord's message limit.</summary>
         public static IReadOnlyList<RewrittenLink> Rewrite(string content, LinkMapping mapping, int maxLinks)
         {
             var rewritten = new List<RewrittenLink>();
@@ -116,7 +102,6 @@ namespace HambotV2.LinkFix
                 && content.AsSpan(index, scheme.Length).Equals(scheme, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Splits one URL run into the parts the rewrite keeps verbatim.</summary>
         private static bool TryParse(string run, int schemeLength, out LinkUrl link)
         {
             link = default;
@@ -172,8 +157,7 @@ namespace HambotV2.LinkFix
 
         private static bool IsRedditThreadPath(string path)
         {
-            // The thread path, plus the app's share form (/r/<sub>/s/<id>): the share token is
-            // opaque only to us — the mirror resolves it, so the rewrite stays a host swap.
+            // Also the app's share form (/r/<sub>/s/<id>): the mirror resolves the opaque share token, so the rewrite stays a host swap.
             string[] segments = SplitPath(path);
             return segments.Length >= 4
                 && segments[0].Equals("r", StringComparison.OrdinalIgnoreCase)

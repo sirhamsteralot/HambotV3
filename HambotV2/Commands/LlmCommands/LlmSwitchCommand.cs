@@ -5,11 +5,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>
-    /// The in-memory LLM kill switch: no args shows the state, <c>off</c> blocks every LLM
-    /// call, <c>on</c> clears the block. A restart restores the configured state.
-    /// Bot-owner tier, DM-usable.
-    /// </summary>
+    /// <summary>In-memory LLM kill switch: <c>off</c> blocks every LLM call, <c>on</c> clears the block; a restart restores the configured state. Bot-owner tier, DM-usable.</summary>
     internal sealed class LlmSwitchCommand : ICommand
     {
         private readonly ILlmGate? _gate;
@@ -25,7 +21,6 @@ namespace HambotV2.Commands.LlmCommands
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.Llm;
 
-        /// <summary>Slash surface: the operation stays free-form, parsing as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Omit to show the kill-switch state, or: on, off");
 

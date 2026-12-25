@@ -4,10 +4,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
-    /// <summary>
-    /// Shows, sets, or clears the channel new reaction highscores are announced in (guild text channels the
-    /// bot can send to; <c>off</c>/unset = no auto-posts, no error). Admin tier, guild-only.
-    /// </summary>
+    /// <summary>Shows, sets, or clears the channel new reaction highscores are announced in (guild text channels the bot can send to; <c>off</c>/unset = no auto-posts, no error). Admin tier, guild-only.</summary>
     internal sealed class ReactionHighscoreChannelCommand : ICommand
     {
         private readonly IGuildChannelLookup? _channelLookup;

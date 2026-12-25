@@ -5,10 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.ReminderCommands
 {
-    /// <summary>
-    /// Lists the invoking user's pending reminders — number, due time, message — soonest first,
-    /// capped at 10 entries. User-scoped, so it works in direct messages too.
-    /// </summary>
+    /// <summary>Lists the invoking user's pending reminders, soonest first; user-scoped, so it works in direct messages too.</summary>
     internal sealed class RemindersCommand : ICommand
     {
         private const int ListDisplayCap = 10;
@@ -19,12 +16,10 @@ namespace HambotV2.Commands.ReminderCommands
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Reminders;
 
-        /// <summary>Slash surface: user-scoped, no arguments.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand => ApplicationCommandDeclaration.NoArguments;
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Every query filters by owner: users only ever see their own reminders.
             ulong ownerId = message.Author.Id;
 
             var pending = await context.DbContext.Reminders
@@ -42,8 +37,6 @@ namespace HambotV2.Commands.ReminderCommands
 
             IEnumerable<string> lines = pending.Select(reminder =>
             {
-                // Recurring entries are marked with their interval, right after the
-                // due time of the current occurrence.
                 string recurrence = reminder.RecurrenceInterval is TimeSpan interval
                     ? $" — repeats every {ReminderIntervalFormat.Format(interval)}"
                     : string.Empty;

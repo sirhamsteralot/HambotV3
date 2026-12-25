@@ -5,9 +5,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.SystemCommands
 {
     /// <summary>
-    /// Manages the bot's activity: no args report it, `<type> <text...>` applies it, `clear`
-    /// removes it. Tier 4, DM-usable; runtime changes are not persisted — a restart reapplies the
-    /// startup configuration.
+    /// Manages the bot's activity (show, apply, or clear); runtime changes are not persisted — a restart reapplies the startup configuration.
     /// </summary>
     internal sealed class PresenceCommand : ICommand
     {
@@ -25,8 +23,7 @@ namespace HambotV2.Commands.SystemCommands
         public CommandCategory Category => CommandCategory.BotProfile;
 
         /// <summary>
-        /// Slash surface: the activity argument line stays free-form so
-        /// <c>&lt;type&gt; &lt;text...&gt;</c> and <c>clear</c> parse exactly as on the text surface.
+        /// Slash surface: the argument line stays free-form so it parses exactly as on the text surface.
         /// </summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Omit to show, or: playing|watching|listening|competing <text...>, or clear");

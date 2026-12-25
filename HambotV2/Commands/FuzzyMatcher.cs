@@ -1,15 +1,11 @@
 namespace HambotV2.Commands
 {
     /// <summary>
-    /// The shared fuzzy-matching primitive: a bounded two-row Levenshtein distance plus
-    /// single-best selection. Every fuzzy consumer — command suggestions, quote search,
-    /// member search — goes through here, each with its own qualification rule. Inputs are
-    /// compared as given, so callers lowercase them; the bot's lowercase name contracts
-    /// make the matching case-insensitive by construction.
+    /// The shared fuzzy-matching primitive (bounded two-row Levenshtein plus single-best selection) used by every fuzzy consumer; inputs are compared as given, so callers lowercase them.
     /// </summary>
     internal static class FuzzyMatcher
     {
-        /// <summary>The edit distance between the two strings. Names and words are short, so no early-exit bounds are warranted.</summary>
+        /// <summary>The edit distance between the two strings; names and words are short, so no early-exit bounds are warranted.</summary>
         public static int Distance(string left, string right)
         {
             if (left.Length == 0)
@@ -42,8 +38,7 @@ namespace HambotV2.Commands
         }
 
         /// <summary>
-        /// The best candidate by distance, ties broken alphabetically; only candidates the
-        /// qualification rule accepts are considered. Null when none qualify.
+        /// The best candidate by distance, ties broken alphabetically, considering only candidates the qualification rule accepts; null when none qualify.
         /// </summary>
         public static string? Best(string token, IEnumerable<string> candidates, Func<string, int, bool> qualifies)
         {

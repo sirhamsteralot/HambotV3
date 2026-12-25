@@ -25,9 +25,7 @@ namespace BotTests
         private const ulong GuildOwnerId = 999;
 
         /// <summary>
-        /// A full CommandHandler pipeline over an isolated in-memory store: the real command
-        /// registry (with one built-in test command), the real permission and cooldown services,
-        /// and a fake clock, so ban enforcement and lazy expiry are tested end to end.
+        /// A full CommandHandler pipeline over an isolated in-memory store (real registry, permission and cooldown services, fake clock), so ban enforcement and lazy expiry are tested end to end.
         /// </summary>
         private sealed class PipelineHarness
         {
@@ -164,7 +162,7 @@ namespace BotTests
             }
         }
 
-        /// <summary>Runs a ban command against an isolated in-memory database and records the bot's replies.</summary>
+        /// <summary>Runs a ban command directly (no pipeline) against an isolated in-memory database and records the bot's replies.</summary>
         private sealed class BanHarness
         {
             public DatabaseContext Database { get; } = DiscordTestDoubles.CreateDatabase();

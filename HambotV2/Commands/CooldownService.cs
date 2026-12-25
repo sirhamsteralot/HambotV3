@@ -4,24 +4,13 @@ using System.Collections.Concurrent;
 namespace HambotV2.Commands
 {
     /// <summary>
-    /// Per-(guild, user, command) in-memory command cooldown. Singleton: the
-    /// recorded timestamps are shared across messages while the rest of the handler chain stays
-    /// transient. The cooldown window is resolved per guild from the invoking user's effective tier:
-    /// the guild's <c>GuildSetting</c> per-tier override if set, otherwise the global per-tier
-    /// default from <c>BotConfiguration:CooldownSecondsByTier</c> (3 seconds when a tier has no
-    /// entry). A window of 0 seconds disables throttling for that tier in that scope.
-    ///
-    /// Tier 4 (bot owner) is never bound by a guild override — it is a global, configuration-only
-    /// role, so a single guild's settings must not govern it. Direct messages run in the DM
-    /// scope: their key uses the sentinel guild id 0, which matches no real guild, and no
-    /// guild state is read, so DM throttles resolve through the tier-3 window.
+    /// Per-(guild, user, command) in-memory cooldown; the window resolves from the user's effective tier (guild override, else the global per-tier default, 3 s when unset; 0 disables). Tier 4 is configuration-only, never guild-overridden; DMs key on the sentinel guild id 0.
     /// </summary>
     internal sealed class CooldownService : ICooldownService
     {
         /// <summary>Sentinel guild id for direct-message throttle keys; no real guild has id 0.</summary>
         public const ulong DirectMessageGuildId = 0;
 
-        /// <summary>Window applied to a tier that has no global configuration entry.</summary>
         private const int DefaultWindowSeconds = 3;
 
         /// <summary>Highest tier configurable per guild; tier 4 (bot owner) is global, configuration-only.</summary>
@@ -37,8 +26,7 @@ namespace HambotV2.Commands
 
             for (int tier = PermissionTier.Minimum; tier <= PermissionTier.Maximum; tier++)
             {
-                // Invalid or negative entries are treated as absent, so a typo in configuration
-                // falls back to the default window instead of breaking command handling.
+                // Invalid or negative entries count as absent, so a config typo falls back to the default window.
                 if (int.TryParse(configuration[$"BotConfiguration:CooldownSecondsByTier:{tier}"], out int seconds) && seconds >= 0)
                     _globalWindowSeconds[tier] = seconds;
             }
@@ -59,8 +47,7 @@ namespace HambotV2.Commands
                 if (now < windowEnd)
                     return new CooldownCheck(IsAllowed: false, windowEnd - now);
 
-                // Expired entries are removed opportunistically when their key is next checked, so
-                // the dictionary stays bounded by the recently used (guild, user, command) triples.
+                // Expired entries are removed opportunistically on next check, keeping the dictionary bounded.
                 _lastInvocationUtc.TryRemove(key, out _);
             }
 

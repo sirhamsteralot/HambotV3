@@ -131,9 +131,9 @@ namespace BotTests
                 Times.Once);
         }
 
-        /// <summary>/// Verifies the structured command audit event: exactly one Information-level
-        /// log whose rendered state matches the predicate — the single audit line per handled message.
-        ///</summary>
+        /// <summary>
+        /// Verifies the structured command audit event: exactly one Information-level log per handled message whose rendered state matches the predicate.
+        /// </summary>
         private static void VerifyAuditEvent(Mock<ILogger<CommandHandler>> logger, Func<string, bool> statePredicate, Func<Times> times)
         {
             logger.Verify(l => l.Log(

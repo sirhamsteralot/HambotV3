@@ -399,8 +399,7 @@ namespace BotTests
                 RewriteUrls("https://reddit.com/r/dotnet/comments/abc123/a_title/", mapping, 5).ToList());
             Assert.AreEqual(1, RewriteUrls("https://reddit.com/r/dotnet/comments/abc123", mapping, 5).Count, "The bare comments path qualifies too.");
 
-            // The app's share form: the token is opaque to the bot but the mirror resolves it, so
-            // the rewrite stays a host swap.
+            // The app's share form: the token is opaque to the bot but the mirror resolves it, so the rewrite stays a host swap.
             CollectionAssert.AreEqual(
                 new[] { "https://redditez.com/r/CombatFootage/s/2k7EBLBrdV" },
                 RewriteUrls("https://www.reddit.com/r/CombatFootage/s/2k7EBLBrdV", mapping, 5).ToList());

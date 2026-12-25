@@ -1,9 +1,6 @@
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// Parses a Discord channel argument that may be a raw numeric id or a mention:
-    /// Discord renders channel mentions as <c>&lt;#id&gt;</c>.
-    /// </summary>
+    /// <summary>Parses a Discord channel argument that may be a raw numeric id or a mention — Discord renders channel mentions as &lt;#id&gt;.</summary>
     internal static class DiscordChannelId
     {
         public static bool TryParse(string? argument, out ulong channelId)

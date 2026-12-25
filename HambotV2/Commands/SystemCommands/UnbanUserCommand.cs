@@ -4,11 +4,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>
-    /// Lifts a user's bot ban in this guild. Deliberately without the ban command's escalation
-    /// guard: lifting a restriction is a relief action, so any moderator may unban whatever a
-    /// higher tier put in place (the guild owner can raise the command's tier if that is abused).
-    /// </summary>
+    /// <summary>Lifts a user's bot ban in this guild; deliberately without the ban command's escalation guard — lifting a restriction is a relief action, so any moderator may unban whatever a higher tier put in place (the guild owner can raise the command's tier if that is abused).</summary>
     internal class UnbanUserCommand : ICommand
     {
         public string Name => "unbanuser";

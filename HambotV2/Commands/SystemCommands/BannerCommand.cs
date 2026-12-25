@@ -4,8 +4,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.SystemCommands
 {
     /// <summary>
-    /// Manages the bot's profile banner with the same shape as `!avatar`, but per guild
-    /// only (bots have no global banner). Tier 4, DM-usable, not persisted.
+    /// Same shape as `!avatar` but per guild only — bots have no global banner; tier 4, DM-usable, not persisted.
     /// </summary>
     internal sealed class BannerCommand : ProfileImageCommandBase
     {

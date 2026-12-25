@@ -5,20 +5,13 @@ namespace HambotV2.Commands
     internal interface ICooldownService
     {
         /// <summary>
-        /// Decides whether the invocation may run and, if so, records its timestamp.
-        /// The window is resolved from the invoking user's effective tier — the guarded tier
-        /// from the permission check, so the throttle cannot be bypassed via permission lookups.
-        /// A null <paramref name="guildId"/> means a direct message: the throttle key uses the
-        /// sentinel guild id 0, which matches no real guild, so DM throttles never collide with any
-        /// guild's (and the DM scope reads no guild state).
+        /// Decides whether the invocation may run and records its timestamp; the window uses the guarded effective tier from the permission check (so permission lookups cannot bypass the throttle), and a null <paramref name="guildId"/> (a DM) throttles under the sentinel guild id 0 so DM throttles never collide with a guild's.
         /// </summary>
         CooldownCheck TryBeginInvocation(ulong? guildId, ulong userId, string commandName, int userEffectiveTier, IDatabaseContext database);
     }
 
     /// <summary>
-    /// Result of a cooldown check: either the invocation is allowed (and its timestamp was
-    /// recorded), or it is throttled and <see cref="RemainingWait"/> names how long the user
-    /// must wait.
+    /// Either the invocation is allowed (and its timestamp was recorded) or it is throttled, with <see cref="RemainingWait"/> naming how long the user must wait.
     /// </summary>
     internal readonly record struct CooldownCheck(bool IsAllowed, TimeSpan RemainingWait)
     {

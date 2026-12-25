@@ -6,9 +6,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// The per-guild LLM chat-context channel allowlist: while rows exist, the LLM chat
-    /// reader reads only the listed channels of this guild; an empty list (the default, or
-    /// after clear) means all readable channels. Admin tier, guild-only.
+    /// The per-guild LLM chat-context channel allowlist: while rows exist, the LLM chat reader reads only the listed channels of this guild; an empty list (the default, or after clear) means all readable channels.
     /// </summary>
     internal sealed class LlmChannelsCommand : ICommand
     {
@@ -31,7 +29,6 @@ namespace HambotV2.Commands.LlmCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // The allowlist is per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("The 'llmchannels' setting is per-server and only available in servers.");

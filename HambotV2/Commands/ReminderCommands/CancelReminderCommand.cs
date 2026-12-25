@@ -6,12 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.ReminderCommands
 {
-    /// <summary>
-    /// Cancels one of the invoking user's own pending reminders by its number. Numbers
-    /// come from <c>!reminders</c>; unknown and foreign numbers get the same answer, so users
-    /// learn nothing about other users' reminders. User-scoped, so it works in direct messages
-    /// too.
-    /// </summary>
+    /// <summary>Cancels one of the invoking user's own pending reminders by its number; numbers come from <c>!reminders</c>, and unknown and foreign numbers get the same answer, so users learn nothing about other users' reminders; user-scoped, so it works in direct messages too.</summary>
     internal sealed class CancelReminderCommand : ICommand
     {
         private readonly IScheduledDeliverySignal _deliverySignal;
@@ -44,8 +39,7 @@ namespace HambotV2.Commands.ReminderCommands
                 return;
             }
 
-            // Own pending reminders only: the owner filter makes foreign numbers look
-            // exactly like unknown ones.
+            // Own pending reminders only: the owner filter makes foreign numbers look exactly like unknown ones.
             ulong ownerId = message.Author.Id;
             var reminder = await context.DbContext.Reminders
                 .FirstOrDefaultAsync(item => item.OwnerDiscordId == ownerId && item.Number == number && item.FailedAtUtc == null);
@@ -59,8 +53,7 @@ namespace HambotV2.Commands.ReminderCommands
             context.DbContext.Reminders.Remove(reminder);
             await context.DbContext.SaveChangesAsync();
 
-            // The cancelled reminder may have been the earliest: wake the delivery loop so it
-            // re-schedules.
+            // The cancelled reminder may have been the earliest: wake the delivery loop so it re-schedules.
             _deliverySignal.NotifyPendingSetChanged();
 
             await message.Channel.SendMessageAsync($"Cancelled reminder #{number}");

@@ -5,11 +5,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
-    /// <summary>
-    /// Shows, sets, or clears the channel of the permanent reaction-highscore board post. Setting a channel
-    /// creates the post once (then edits it in place on every board change); <c>off</c> leaves the existing
-    /// post untouched. Admin tier, guild-only.
-    /// </summary>
+    /// <summary>Shows, sets, or clears the channel of the permanent reaction-highscore board post: setting a channel creates the post once (then edits it in place on every board change); <c>off</c> leaves the existing post untouched.</summary>
     internal sealed class ReactionHighscoreBoardCommand : ICommand
     {
         private readonly IGuildChannelLookup? _channelLookup;

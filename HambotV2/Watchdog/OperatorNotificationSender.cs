@@ -4,9 +4,7 @@ using Discord.WebSocket;
 namespace HambotV2.Watchdog
 {
     /// <summary>
-    /// The transport for operator notifications: one component posting to the configured
-    /// channel and DMing the bot owner over the shared gateway client, behind an interface so the
-    /// publisher and watchdog are unit-testable with a mocked sender.
+    /// The transport for operator notifications (channel post + owner DM over the shared gateway client), behind an interface so the publisher and watchdog are unit-testable with a mocked sender.
     /// </summary>
     internal interface IOperatorNotificationSender
     {
@@ -28,8 +26,7 @@ namespace HambotV2.Watchdog
 
         public async Task SendToChannelAsync(ulong channelId, string message)
         {
-            // The gateway cache first, the REST client as fallback — the same resolution order the
-            // reminder DMs use: the cache does not know a channel right after a restart.
+            // The gateway cache first, the REST client as fallback — the cache does not know a channel right after a restart.
             IMessageChannel? channel = _client.GetChannel(channelId) as IMessageChannel;
             if (channel is null)
                 channel = await _client.Rest.GetChannelAsync(channelId) as IMessageChannel;

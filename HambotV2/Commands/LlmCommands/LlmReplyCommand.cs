@@ -6,10 +6,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// The per-guild chat-participation opt-in (FR-170): when on, the bot occasionally joins the
-    /// conversation in this server's allowlisted channels; off (the default) means it never
-    /// triggers, reads chat for, or posts participation replies. Works without an
-    /// <c>Llm:ApiKey</c> (like <c>!llmcontext</c>) — runs then simply report inactive. Admin tier, guild-only.
+    /// The per-guild chat-participation opt-in: when on, the bot occasionally joins the conversation in this server's allowlisted channels; off (the default) means it never triggers, reads chat for, or posts participation replies. Works without an <c>Llm:ApiKey</c> — runs then simply report inactive. Admin tier, guild-only.
     /// </summary>
     internal sealed class LlmReplyCommand : ICommand
     {

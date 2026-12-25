@@ -255,9 +255,7 @@ namespace BotTests
         [TestMethod]
         public async Task Restore_Test_Never_Recorded_Does_Not_Alert_While_The_Status_Is_Fresh()
         {
-            // A sidecar restart or fresh deployment briefly reports no restore test yet; the
-            // watchdog must grant the interval-plus-grace window (from the last status
-            // update) instead of alerting immediately on the gap.
+            // A sidecar restart or fresh deployment briefly reports no restore test yet; the watchdog must grant the interval-plus-grace window (from the last status update) instead of alerting immediately on the gap.
             var harness = new WatchdogHarness();
             harness.Status.Status = new BackupStatus(
                 LastSuccessfulBackup: new BackupStatusEntry("hambotv2-new.dump", StartTime - TimeSpan.FromMinutes(30), 2048),
@@ -275,8 +273,7 @@ namespace BotTests
         [TestMethod]
         public async Task Restore_Test_Never_Recorded_Alerts_Once_The_Status_Goes_Stale_Past_The_Interval()
         {
-            // No test recorded AND the sidecar has not updated its status for a full
-            // interval plus grace: now it is genuinely overdue.
+            // No test recorded AND the sidecar has not updated its status for a full interval plus grace: now it is genuinely overdue.
             var harness = new WatchdogHarness();
             harness.Status.Status = new BackupStatus(
                 LastSuccessfulBackup: new BackupStatusEntry("hambotv2-new.dump", StartTime - TimeSpan.FromMinutes(30), 2048),
@@ -352,8 +349,7 @@ namespace BotTests
             using var stop = new CancellationTokenSource();
             Task loop = harness.Service.CreateJobHost().RunAsync(stop.Token);
 
-            // Checks run at t0, t0+5min, t0+10min (default interval 5, gateway threshold 10):
-            // only the third check is past the threshold, so exactly one alert appears there.
+            // Checks run at t0, t0+5min, t0+10min (default interval 5, gateway threshold 10): only the third check is past the threshold, so exactly one alert appears there.
             await DiscordTestDoubles.AdvanceUntilAsync(harness.Time, () => harness.OwnerAlerts.Count == 1, TimeSpan.FromMinutes(1), maxSteps: 15);
             StringAssert.Contains(harness.OwnerAlerts[0], "the Discord gateway has been disconnected");
 

@@ -99,8 +99,7 @@ namespace BotTests
         [TestMethod]
         public void Environment_Variable_Provider_Resolves_Configuration_Keys()
         {
-            // Containers supply configuration via environment variables ("__" maps to the ":" key
-            // separator). This verifies the validator's key names work with that provider.
+            // Containers supply configuration via environment variables ("__" maps to the ":" key separator); this verifies the validator's key names work with that provider.
             Environment.SetEnvironmentVariable("Secrets__BotToken", "token");
             Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", "Server=db;");
             try

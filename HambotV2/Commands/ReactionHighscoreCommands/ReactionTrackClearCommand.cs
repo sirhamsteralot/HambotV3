@@ -6,10 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
-    /// <summary>
-    /// Clears the guild's whole tracked-emoji set, including all grouped aliases. Admin tier, guild-only.
-    /// Re-renders the permanent board post.
-    /// </summary>
+    /// <summary>Clears the guild's tracked-emoji set including all grouped aliases (admin tier, guild-only); re-renders the permanent board post.</summary>
     internal sealed class ReactionTrackClearCommand : ICommand
     {
         private readonly ReactionHighscoreService? _service;

@@ -8,17 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.ReactionHighscores
 {
-    /// <summary>
-    /// The reaction-highscore intake and poster (design §3.25): attached to the shared gateway client like
-    /// the link-repost listener, no loop of its own — the permanent board post is updated event-driven.
-    /// Scoring: per (guild, tracked emoji group) a message's live score is reconciled from Discord on every event —
-    /// the current distinct non-bot, non-author reactors over the group's emoji keys (all-time); its <b>peak</b> — the maximum live score ever — is what every
-    /// display shows and never decreases. A new highscore (peak strictly above the incumbent leader's peak)
-    /// gets one announcement post per (guild, emoji, message), edited in place on later peaks, never reposted.
-    /// All bot-maintained posts share one edit throttle: at most one edit per <c>PostEditMinInterval</c>,
-    /// edits due inside the interval are deferred and coalesced into a single edit. Nothing is ever thrown
-    /// into the gateway; logs carry ids and outcomes only, never message content.
-    /// </summary>
+    /// <summary>The reaction-highscore intake and board poster, attached to the shared gateway client with no loop of its own. See docs/software-design.md §3.25.</summary>
     internal sealed class ReactionHighscoreService
     {
         private readonly IReactionHighscoreGateway _gateway;
@@ -28,7 +18,6 @@ namespace HambotV2.ReactionHighscores
         private readonly ILogger<ReactionHighscoreService> _logger;
         private readonly IMaintenanceMode? _maintenanceMode;
 
-        /// <summary>Per-post edit state for the throttle: last edit time, last rendered content, a pending deferred edit.</summary>
         private sealed class PostEditState
         {
             public DateTimeOffset LastEditAt;
@@ -57,7 +46,6 @@ namespace HambotV2.ReactionHighscores
             _maintenanceMode = maintenanceMode;
         }
 
-        /// <summary>Subscribes the reaction handlers to the shared gateway client, beside the other attaches.</summary>
         public void Attach(DiscordSocketClient client)
         {
             // Started, not awaited: the gateway dispatches events one at a time — awaiting here would stall every later event.
@@ -86,11 +74,10 @@ namespace HambotV2.ReactionHighscores
             }
         }
 
-        /// <summary>Gateway glue: extracts the plain values and runs <see cref="ProcessReactionEventAsync"/>.</summary>
         internal Task HandleGatewayReactionAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction, bool added, CancellationToken cancellationToken = default) =>
             ProcessReactionEventAsync(channel.Id, message.Id, ReactionEmojiKey.FromEmote(reaction.Emote), reaction.UserId, added, cancellationToken);
 
-        /// <summary>Resolves the reacted-to message (cache first, one bounded REST fetch on a miss) and runs the core intake. DMs and unfetchable messages drop here.</summary>
+        /// <summary>Resolves the message cache-first with one bounded REST fetch on a miss; unfetchable messages drop here.</summary>
         internal async Task ProcessReactionEventAsync(ulong channelId, ulong messageId, string emojiKey, ulong reactorId, bool added, CancellationToken cancellationToken = default)
         {
             if (_maintenanceMode?.IsActive == true)
@@ -108,13 +95,12 @@ namespace HambotV2.ReactionHighscores
             await HandleReactionAsync(reactionEvent, cancellationToken);
         }
 
-        /// <summary>The testable core: one reaction event through the gates, the score/peak update, the trigger, and the board update.</summary>
         internal async Task HandleReactionAsync(ReactionEvent reaction, CancellationToken cancellationToken = default)
         {
             using IServiceScope scope = _scopeFactory.CreateScope();
             var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
 
-            // The textual gate: no database write for an untracked emoji. An alias belongs to its group's canonical emoji.
+            // An alias belongs to its group's canonical emoji, so resolve it before the tracked check.
             string rawKey = reaction.EmojiKey;
             string canonicalKey = await ResolveGroupKeyAsync(database, reaction.GuildId, rawKey, cancellationToken);
             List<string> tracked = await database.TrackedReactionEmojis
@@ -131,7 +117,6 @@ namespace HambotV2.ReactionHighscores
             if (excludedIds.Contains(reaction.MessageId))
                 return;
 
-            // Bot reactors and the author's own reaction never count.
             if (reaction.ReactorIsBot || reaction.ReactorId == reaction.AuthorId)
                 return;
 
@@ -142,10 +127,7 @@ namespace HambotV2.ReactionHighscores
             List<string> groupKeys = new(aliasKeys) { canonicalKey };
             string displayEmoji = ResolveDisplayEmoji(reaction.GuildId, canonicalKey, aliasKeys);
 
-            // Reconcile on every event: read the reactions as they stand right now (one bounded paged REST read per
-            // emoji of the group) and replace this (message, group)'s rows with them. Events missed while the bot
-            // was offline or before the feature existed self-heal, and the live score is the true current count of
-            // valid (human, non-author) reactors — one row per reactor per raw emoji key.
+            // Reconcile from Discord on every event (one bounded paged REST read per group emoji) so events missed while offline self-heal.
             var currentByKey = new Dictionary<string, HashSet<ulong>>();
             foreach (string key in groupKeys)
             {
@@ -179,8 +161,7 @@ namespace HambotV2.ReactionHighscores
             }
             await database.SaveChangesAsync(cancellationToken);
 
-            // Live score (all-time): distinct reactors over the whole group — canonical key plus its aliases.
-            // Removing one of a reactor's group emojis keeps the vote while another of the group remains.
+            // Distinct reactors over the whole group (canonical + aliases); removing one of a reactor's group emojis keeps the vote while another remains.
             int liveScore = await database.ReactionScores
                 .Where(row => row.GuildId == reaction.GuildId && row.MessageId == reaction.MessageId && groupKeys.Contains(row.EmojiKey))
                 .Select(row => row.ReactorId)
@@ -202,13 +183,11 @@ namespace HambotV2.ReactionHighscores
                 database.ReactionHighscores.Add(highscore);
             }
 
-            // The peak is the maximum valid count ever observed; if the reconciled current count is higher,
-            // that is a new highscore. Removals lower the live score, never the peak.
+            // The peak never decreases: removals lower the live score, never the peak.
             bool peakRose = liveScore > highscore.PeakScore;
             if (peakRose)
                 highscore.PeakScore = liveScore;
 
-            // The incumbent leader's peak: every other message's peak for this emoji, excluded messages suppressed.
             List<(ulong MessageId, int PeakScore)> others = await database.ReactionHighscores
                 .Where(row => row.GuildId == reaction.GuildId && row.EmojiKey == canonicalKey && row.MessageId != reaction.MessageId)
                 .Select(row => new ValueTuple<ulong, int>(row.MessageId, row.PeakScore))
@@ -231,7 +210,6 @@ namespace HambotV2.ReactionHighscores
             }
             else if (takesLead && highscore.AnnouncementPostId is null && setting?.ReactionHighscoreChannelId is ulong channelId)
             {
-                // First lead of this message: create its one announcement post.
                 string content = ReactionHighscoreBoard.RenderAnnouncement(
                     displayEmoji, highscore.PeakScore, reaction.GuildId, highscore.ChannelId, highscore.MessageId,
                     await AuthorNameAsync(reaction.GuildId, highscore.AuthorId, cancellationToken));
@@ -245,11 +223,9 @@ namespace HambotV2.ReactionHighscores
                 }
             }
 
-            // Every tracked-emoji event updates the permanent board (event-driven; identical content is skipped by the throttle).
             await RenderBoardAsync(reaction.GuildId, cancellationToken);
         }
 
-        /// <summary>Renders the guild's permanent board post and edits it in place through the shared throttle; creates it when missing. No-op while the channel is unset.</summary>
         public async Task RenderBoardAsync(ulong guildId, CancellationToken cancellationToken = default)
         {
             using IServiceScope scope = _scopeFactory.CreateScope();
@@ -278,7 +254,6 @@ namespace HambotV2.ReactionHighscores
             }
         }
 
-        /// <summary>Renders the on-demand board content (top <paramref name="topCount"/> per tracked emoji, or one emoji when filtered) for the invoking channel.</summary>
         public async Task<string> RenderOnDemandBoardAsync(ulong guildId, string? emojiFilter, int topCount, CancellationToken cancellationToken = default)
         {
             using IServiceScope scope = _scopeFactory.CreateScope();
@@ -329,7 +304,7 @@ namespace HambotV2.ReactionHighscores
                     .ToList();
             }
 
-            // Resolve each author once per render (cache-first, bounded REST fallback in the seam).
+            // Author names resolve cache-first with a bounded REST fallback in the gateway seam.
             var names = new Dictionary<ulong, string>();
             foreach (ulong authorId in entriesByEmoji.Values.SelectMany(entries => entries).Select(entry => entry.AuthorId).Distinct())
                 names[authorId] = await AuthorNameAsync(guildId, authorId, cancellationToken);
@@ -337,11 +312,7 @@ namespace HambotV2.ReactionHighscores
             return await ReactionHighscoreBoard.RenderBoardAsync(guildId, groups, entriesByEmoji, id => Task.FromResult(names[id]), topCount);
         }
 
-        /// <summary>
-        /// Picks the group's display emoji for a post in <paramref name="guildId"/>: the canonical key when it renders
-        /// there (a unicode emoji, or a custom emoji of that guild), otherwise the first alias that does — so a foreign
-        /// custom emoji never degrades to a plaintext <c>:name:</c> when a usable emoji exists in the group.
-        /// </summary>
+        /// <summary>Picks the group's display emoji: the canonical key when it renders in the guild, else the first alias that does — a foreign custom emoji must not degrade to plaintext :name:.</summary>
         private string ResolveDisplayEmoji(ulong guildId, string canonicalKey, IEnumerable<string> aliasKeys)
         {
             if (RendersInGuild(guildId, canonicalKey))
@@ -357,7 +328,6 @@ namespace HambotV2.ReactionHighscores
         private bool RendersInGuild(ulong guildId, string key) =>
             !ReactionEmojiKey.IsCustomEmojiMention(key) || _gateway.IsGuildEmoji(guildId, ReactionEmojiKey.CustomEmojiId(key));
 
-        /// <summary>Maps an emoji key to its group's canonical tracked key — aliases resolve, canonical and unknown keys pass through.</summary>
         private static async Task<string> ResolveGroupKeyAsync(IDatabaseContext database, ulong guildId, string emojiKey, CancellationToken cancellationToken)
         {
             string? groupKey = await database.TrackedReactionEmojiAliases
@@ -385,11 +355,7 @@ namespace HambotV2.ReactionHighscores
             }
         }
 
-        /// <summary>
-        /// Routes one post update through the shared throttle: identical content is skipped; otherwise the edit runs
-        /// immediately when the interval since the last edit has passed, and is deferred (coalesced — later calls
-        /// overwrite the pending content) until <c>last edit + PostEditMinInterval</c> when it has not.
-        /// </summary>
+        /// <summary>Shared edit throttle: identical content is skipped; an edit due inside PostEditMinInterval since the last edit is deferred and coalesced (later calls overwrite the pending content).</summary>
         private void SchedulePostEdit(string key, ulong channelId, ulong postId, string content, Func<ulong, Task> onRecreated)
         {
             var state = _postEdits.GetOrAdd(key, _ => new PostEditState());
@@ -440,7 +406,6 @@ namespace HambotV2.ReactionHighscores
                 EditPostResult result = await TryEditPostAsync(channelId, postId, content);
                 if (result == EditPostResult.NotFound)
                 {
-                    // The post was deleted: re-create it once and store the new id.
                     ulong? newPostId = await SendToChannelAsync(channelId, content);
                     if (newPostId is not null)
                     {

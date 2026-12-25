@@ -4,17 +4,8 @@ using HambotV2.Watchdog;
 namespace HambotV2.Scheduling
 {
     /// <summary>
-    /// The generic scheduled-message delivery engine, hosted once per message kind (reminders
-    /// are the first: <c>ScheduledMessageDeliveryService&lt;ScheduledReminderMessage&gt;</c>).
-    /// It sleeps until the earliest pending due time — bounded by a fallback poll, and woken by
-    /// <see cref="IScheduledDeliverySignal"/> whenever a pending set changes — then hands every
-    /// due message to the kind's sender and repeats. The engine itself holds no database state:
-    /// persistence lives behind <see cref="IScheduledMessageSource{TMessage}"/>, transport
-    /// behind <see cref="IScheduledMessageSender{TMessage}"/>, and all time comes from the
-    /// injected <see cref="TimeProvider"/> (tests advance it via FakeTimeProvider).
-    /// While maintenance mode is active (a backup restore is replacing the database) the whole
-    /// delivery pass is skipped, so a restore can never exhaust a retry budget; a message that
-    /// does exhaust its retries is additionally posted to the operator notification channel.
+    /// Generic delivery engine hosted once per message kind; persistence behind <see cref="IScheduledMessageSource{TMessage}"/>, transport behind the sender, all time from the injected <see cref="TimeProvider"/>.
+    /// The whole pass is skipped during maintenance mode so a backup restore never exhausts a retry budget.
     /// </summary>
     internal sealed class ScheduledMessageDeliveryService<TMessage> : BackgroundService
         where TMessage : IScheduledMessage
@@ -22,10 +13,8 @@ namespace HambotV2.Scheduling
         /// <summary>Bounded fallback poll: covers clock drift and missed wake-up signals; also the maintenance re-check cadence.</summary>
         internal static readonly TimeSpan FallbackPollInterval = TimeSpan.FromSeconds(10);
 
-        /// <summary>Delivery attempts per message before it is recorded failed.</summary>
         internal const int MaxDeliveryAttempts = 3;
 
-        /// <summary>Backoff between delivery attempts; the injected clock advances it in tests.</summary>
         internal static readonly TimeSpan RetryBackoffDelay = TimeSpan.FromSeconds(2);
 
         /// <summary>Pause after an unexpectedly failed pass, so the loop never spins hot.</summary>
@@ -65,8 +54,7 @@ namespace HambotV2.Scheduling
             {
                 try
                 {
-                    // Maintenance mode: the pass is skipped entirely — deliveries defer until the
-                    // restore is done, and nothing gets marked failed meanwhile.
+                    // Maintenance mode (a backup restore is replacing the database): skip the whole pass so nothing is marked failed mid-restore.
                     if (_maintenanceMode?.IsActive == true)
                     {
                         await TryDelayAsync(FallbackPollInterval, stoppingToken);
@@ -90,22 +78,15 @@ namespace HambotV2.Scheduling
             _logger.LogInformation("Scheduled message delivery service stopped.");
         }
 
-        /// <summary>
-        /// Sleeps until the earliest pending message is due — or the bounded fallback poll, or a
-        /// wake-up signal (a message scheduled or cancelled), or shutdown — whichever comes
-        /// first.
-        /// </summary>
         private async Task WaitForNextDueTimeAsync(CancellationToken cancellationToken)
         {
-            // Snapshot the wake-up signal before reading the pending set: a message scheduled
-            // right after the read still releases this wait, so no wake-up can be missed.
+            // Snapshot the wake-up signal before reading the pending set so no wake-up can be missed.
             Task pendingChanged = _signal.WaitForPendingSetChangeAsync(cancellationToken);
 
             DateTimeOffset? earliestDue = await _source.GetEarliestDueTimeAsync(cancellationToken);
 
             if (earliestDue is null)
             {
-                // Nothing pending: sleep until the pending set changes or the host stops.
                 await pendingChanged;
                 return;
             }
@@ -115,17 +96,12 @@ namespace HambotV2.Scheduling
                 ? TimeSpan.Zero
                 : remaining > FallbackPollInterval ? FallbackPollInterval : remaining;
 
-            // The wait goes through the injected clock so tests advance it; the wake-up signal
-            // races it, and whichever completes first lets the loop recompute its plan.
+            // The delay runs on the injected clock (tests advance it) and races the wake-up signal.
             Task wakeUpOrDelay = await Task.WhenAny(pendingChanged, Task.Delay(wait, _timeProvider, cancellationToken));
             await wakeUpOrDelay;
         }
 
-        /// <summary>
-        /// Delivers every due message. Each one is isolated: a failure is retried a bounded number
-        /// of times and then recorded failed and logged, and no message's failure stops the others
-        /// or crashes the service.
-        /// </summary>
+        /// <summary>Delivers every due message; each is isolated — a failure is retried a bounded number of times, then recorded failed, without stopping the others or crashing the service.</summary>
         private async Task DeliverDueMessagesAsync(CancellationToken cancellationToken)
         {
             IReadOnlyList<TMessage> dueMessages = await _source.GetDueMessagesAsync(_timeProvider.GetUtcNow(), cancellationToken);
@@ -153,8 +129,7 @@ namespace HambotV2.Scheduling
                     }
                 }
 
-                // Shutdown mid-retry leaves the message pending (delivered on the next start)
-                // instead of recording it failed.
+                // Shutdown mid-retry leaves the message pending for the next start instead of recording it failed.
                 if (!delivered && cancellationToken.IsCancellationRequested)
                     throw new OperationCanceledException(cancellationToken);
 
@@ -162,10 +137,7 @@ namespace HambotV2.Scheduling
             }
         }
 
-        /// <summary>
-        /// Records the outcome through the source. A bookkeeping failure must not stop the rest
-        /// of the batch — the message stays pending and is retried on a later pass.
-        /// </summary>
+        /// <summary>A bookkeeping failure must not stop the rest of the batch — the message stays pending and is retried on a later pass.</summary>
         private async Task RecordDeliveryOutcomeAsync(TMessage message, bool delivered, CancellationToken cancellationToken)
         {
             try
@@ -178,8 +150,7 @@ namespace HambotV2.Scheduling
                     _logger.LogError("Delivery of {MessageIdentity} failed after {MaxAttempts} attempts; marked as failed.",
                         message.LogIdentity, MaxDeliveryAttempts);
 
-                    // Retry-exhausted deliveries reach the operator notification channel;
-                    // the publisher rate-limits, collapses, and never throws back.
+                    // Retry-exhausted deliveries reach the operator channel; the publisher rate-limits and never throws back.
                     if (_notificationPublisher is not null)
                         await _notificationPublisher.PublishAsync(
                             $"A scheduled message delivery exhausted its {MaxDeliveryAttempts} attempts and was marked failed: {message.LogIdentity}.");

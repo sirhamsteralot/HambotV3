@@ -14,7 +14,7 @@ ARG BUILD_CONFIGURATION=Release
 # The raw version pieces (design §3.9): the Docker build context excludes .git, so the
 # release tag and commit hash cannot be read here — build with:
 #   --build-arg BOT_VERSION_TAG=v1.2.3 --build-arg BOT_VERSION_COMMIT=1639324
-# (deploy.sh exports both; without them the bot falls back to 0.0.0+unknown, FR-76).
+# (deploy.sh exports both; without them the bot falls back to 0.0.0+unknown).
 ARG BOT_VERSION_TAG
 ARG BOT_VERSION_COMMIT
 WORKDIR /src

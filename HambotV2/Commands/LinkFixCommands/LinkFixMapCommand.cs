@@ -6,10 +6,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LinkFixCommands
 {
     /// <summary>
-    /// The bot-owner origin→mirror table of the link reposts: the shipped defaults with the
-    /// runtime overrides layered over them. Repointing an origin — or adding a site the shipped
-    /// table lacks — never needs a deploy, because the mirror hosts these community-run services
-    /// get rate-limited or blocked at the source. Bot-owner tier, global, DM-usable.
+    /// The bot-owner origin→mirror table of the link reposts: the shipped defaults with runtime overrides layered over them, so repointing an origin never needs a deploy (the community-run mirrors get rate-limited or blocked at the source).
     /// </summary>
     internal sealed class LinkFixMapCommand : ICommand
     {

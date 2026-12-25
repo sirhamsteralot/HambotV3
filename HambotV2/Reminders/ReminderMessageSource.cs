@@ -5,15 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace HambotV2.Reminders
 {
     /// <summary>
-    /// The reminder persistence behind the generic scheduled-message engine: the earliest
-    /// pending due time, the due list, and the delivery outcomes. Delivered one-shot rows are
-    /// deleted from the pending set; a delivered recurring row is re-scheduled from the actual
-    /// delivery time, so downtime shifts its schedule instead of piling up a burst of
-    /// catch-up deliveries; rows that exhausted the bounded retries are marked
-    /// <see cref="DatabaseContext.Reminder.FailedAtUtc"/> and stay for audit — a recurring row
-    /// that keeps failing stops repeating like a one-shot. All database work goes
-    /// through fresh <see cref="IServiceScopeFactory"/> scopes, so the singleton never holds a
-    /// DbContext.
+    /// Reminder persistence behind the delivery engine: delivered one-shots are deleted; a delivered recurring row is re-scheduled from the actual delivery time so downtime shifts its schedule instead of bursting catch-ups; retry-exhausted rows are marked <see cref="DatabaseContext.Reminder.FailedAtUtc"/> and stay for audit.
+    /// All database work goes through fresh scopes — the singleton never holds a DbContext.
     /// </summary>
     internal sealed class ReminderMessageSource : IScheduledMessageSource<ScheduledReminderMessage>
     {
@@ -67,9 +60,7 @@ namespace HambotV2.Reminders
 
             if (stored.RecurrenceInterval is TimeSpan interval)
             {
-                // Recurring row: re-schedule from the actual delivery time instead of
-                // deleting, so downtime shifts the schedule rather than bursting catch-ups. The
-                // number and row persist, keeping the entry's identity stable.
+                // Re-schedule from the actual delivery time so downtime shifts the schedule instead of bursting catch-ups; the row persists, keeping the entry's identity stable.
                 stored.DueAtUtc = _timeProvider.GetUtcNow().Add(interval);
                 await database.SaveChangesAsync(cancellationToken);
 
@@ -101,11 +92,7 @@ namespace HambotV2.Reminders
             await database.SaveChangesAsync(cancellationToken);
         }
 
-        /// <summary>
-        /// Loads the row as currently stored — within the caller's scope, so the outcome is
-        /// recorded against the live row: a reminder cancelled (or already processed) while
-        /// delivery was in flight is not resurrected.
-        /// </summary>
+        /// <summary>Loads the live row within the caller's scope, so a reminder cancelled while delivery was in flight is not resurrected.</summary>
         private static async Task<DatabaseContext.Reminder?> FindStoredReminderAsync(
             IDatabaseContext database, ScheduledReminderMessage message, CancellationToken cancellationToken)
         {

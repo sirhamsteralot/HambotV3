@@ -4,15 +4,7 @@ using HambotV2.Llm;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// Registers the fourteen LLM commands: the bot-owner controls — <c>llmstatus</c>,
-    /// <c>llmswitch</c>, <c>llmupdate</c>, <c>llminterval</c> — and the admin-tier settings —
-    /// <c>model</c>, <c>persona</c>, <c>llmcontext</c>, <c>llmchannels</c>, plus the participation
-    /// commands <c>llmreply</c>, <c>llmreplycap</c>, <c>llmkeywords</c>, <c>llmkeywordadd</c>,
-    /// <c>llmkeywordremove</c>, and the server-owner-tier <c>llmparticipation</c>. Each
-    /// declares its own default tier, so the pipeline enforces them directly. All are registered
-    /// even without an <c>Llm:ApiKey</c>: the gate-dependent ones then report "not configured"
-    /// while <c>persona</c>/<c>llmcontext</c>/<c>llmchannels</c>/<c>llmreply</c>/<c>llmreplycap</c>/<c>llmkeywords</c>/<c>llmkeywordadd</c>/<c>llmkeywordremove</c>/<c>llmparticipation</c>
-    /// still work.
+    /// Registers the LLM commands; all are registered even without an <c>Llm:ApiKey</c> — the gate-dependent ones then report "not configured" while the settings and participation commands still work.
     /// </summary>
     internal static class RegisterLlmCommands
     {

@@ -7,10 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
     /// <summary>
-    /// Manages the guild's excluded-message set: a message id never scores, never announces, and never appears
-    /// on any board; its score rows are retained (suppressed, not deleted) and count again on un-exclude.
-    /// <c>list</c> shows the set, <c>clear</c> empties it (capped at <c>MaxExcludedMessagesPerGuild</c>).
-    /// Admin tier, guild-only. Every change re-renders the permanent board post.
+    /// Manages the guild's excluded-message set: an excluded message never scores, announces, or appears on any board; its score rows are retained (suppressed, not deleted) and count again on un-exclude. Admin tier, guild-only; every change re-renders the permanent board post.
     /// </summary>
     internal sealed class ReactionHighscoreIgnoreCommand : ICommand
     {

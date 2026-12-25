@@ -6,10 +6,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
-    /// <summary>
-    /// Lists the emojis tracked for the reaction highscores and, per tracked emoji, its grouped aliases.
-    /// Admin tier, guild-only.
-    /// </summary>
     internal sealed class ReactionTrackListCommand : ICommand
     {
         private readonly ReactionHighscoresSettings _settings;

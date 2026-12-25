@@ -5,12 +5,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>
-    /// The shared flow of `!avatar` and `!banner`: no args reply with the current
-    /// image's CDN URL; the new image comes from exactly one attachment or a single image URL,
-    /// is downloaded and validated before anything is applied, and the reset keyword removes the
-    /// custom image. Tier 4, DM-usable; no startup configuration, nothing persisted.
-    /// </summary>
+    /// <summary>Shared flow of `!avatar`/`!banner`: no args shows the current image URL; the new image comes from exactly one attachment or a single URL, validated before anything is applied; the reset keyword removes it. Tier 4, DM-usable, nothing persisted.</summary>
     internal abstract class ProfileImageCommandBase : ICommand
     {
         private readonly IPresenceService? _presenceService;
@@ -28,13 +23,9 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.BotProfile;
 
-        /// <summary>
-        /// Slash surface: the argument line stays free-form (attachments are a
-        /// text-surface input; the URL and reset keyword work on both).
-        /// </summary>
+        /// <summary>Slash surface: free-form arguments (attachments are text-surface only; the URL and reset keyword work on both).</summary>
         public abstract ApplicationCommandDeclaration? ApplicationCommand { get; }
 
-        /// <summary>The keyword that removes the custom image (avatar: <c>reset</c>, banner: <c>clear</c>).</summary>
         protected abstract string ResetKeyword { get; }
 
         protected abstract Task<bool> ApplyImageAsync(IPresenceService presenceService, byte[] imageData);
@@ -49,7 +40,6 @@ namespace HambotV2.Commands.SystemCommands
 
         protected abstract string AppliedReply { get; }
 
-        /// <summary>The image kind named in errors ("avatar"/"banner").</summary>
         protected abstract string ImageKind { get; }
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
@@ -143,8 +133,7 @@ namespace HambotV2.Commands.SystemCommands
         {
             try
             {
-                // The download is capped at Discord's image limit; the signature sniff and the
-                // exact size/type checks stay the post-step in ProfileImages.TryValidate.
+                // Capped at Discord's image limit here; signature and size/type checks stay in ProfileImages.TryValidate.
                 return await downloader.DownloadBytesAsync(url, ProfileImages.MaxImageBytes);
             }
             catch (Exception)

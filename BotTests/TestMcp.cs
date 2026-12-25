@@ -15,10 +15,7 @@ using Moq;
 namespace BotTests
 {
     /// <summary>
-    /// The MCP surface: the endpoint's opt-in configuration, the
-    /// bearer-key gate, each tool over fakes, and run_command's reply capture, tier-4
-    /// authority, cooldown throttling, and audit semantics — without a live transport,
-    /// database, or Discord connection.
+    /// The MCP surface — endpoint configuration, the bearer-key gate, the tools over fakes, and run_command through the real pipeline — without a live transport, database, or Discord connection.
     /// </summary>
     [TestClass]
     public sealed class TestMcp
@@ -424,8 +421,7 @@ namespace BotTests
             Assert.IsFalse(result.IsError, "The granted tier is what the agent runs tier-4 commands at, without any database entry.");
             StringAssert.Contains(result.Text, "owner-only reply");
 
-            // The same user through a plain virtual invocation (no operator grant) is denied —
-            // the tier-4 authority comes from the operator-agent override, not from the user id.
+            // The same user through a plain virtual invocation (no operator grant) is denied — the tier-4 authority comes from the operator-agent override, not from the user id.
             VirtualCommandResult plain = await pipeline.CreateRunner().RunAsync(
                 new VirtualCommandInvocation(harness.Discord.CurrentUser!, harness.Channel.Channel.Object, "owneronly", DateTimeOffset.UnixEpoch));
 
@@ -894,8 +890,7 @@ namespace BotTests
 
             public ToolHarness()
             {
-                // The same shape as the production container: transient DatabaseContext
-                // (InMemory here) behind IDatabaseContext, resolved per tool call from a scope.
+                // The same shape as the production container: transient DatabaseContext (InMemory here) behind IDatabaseContext, resolved per tool call from a scope.
                 var services = new ServiceCollection();
                 services.AddDbContext<DatabaseContext>(
                     options => options.UseInMemoryDatabase(DatabaseStoreName),

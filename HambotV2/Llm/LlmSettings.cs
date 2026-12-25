@@ -3,10 +3,7 @@ using System.Globalization;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The optional <c>Llm</c> configuration section. A missing or invalid entry falls back to
-    /// the shipped default — a typo degrades to the default instead of breaking startup. The API
-    /// key is the only value that gates activity: an absent key (or a zero daily budget) means
-    /// every LLM feature is inactive.
+    /// The optional <c>Llm</c> configuration section; a missing or invalid entry degrades to the shipped default, and an absent API key (or a zero daily budget) inactivates every LLM feature.
     /// </summary>
     internal sealed record LlmSettings
     {
@@ -60,10 +57,9 @@ namespace HambotV2.Llm
         /// <summary>Per-UTC-day request hard stop; 0 disables the feature set like an absent key.</summary>
         public int DailyRequestBudget { get; init; } = DefaultDailyRequestBudget;
 
-        /// <summary>The chat-participation knobs (<c>Llm:Chat:*</c>, §3.21); absent/invalid → defaults.</summary>
+        /// <summary>The chat-participation knobs (<c>Llm:Chat:*</c>); absent/invalid → defaults. See docs/software-design.md §3.21.</summary>
         public LlmChatSettings Chat { get; init; } = new();
 
-        /// <summary>True when an API key is configured and the daily budget is not zero.</summary>
         public bool Active => !string.IsNullOrWhiteSpace(ApiKey) && DailyRequestBudget > 0;
 
         public static LlmSettings FromConfiguration(IConfiguration? configuration)
@@ -118,9 +114,7 @@ namespace HambotV2.Llm
     }
 
     /// <summary>
-    /// The <c>Llm:Chat:*</c> configuration of the chat-participation feature (§3.21): the periodic
-    /// check interval, the probability model, the activity window/burst, the hard bounds, the
-    /// context size, and the default per-guild daily reply cap. Absent or invalid → shipped default.
+    /// The <c>Llm:Chat:*</c> chat-participation configuration; absent or invalid entries degrade to the shipped defaults. See docs/software-design.md §3.21.
     /// </summary>
     internal sealed record LlmChatSettings
     {
@@ -207,9 +201,7 @@ namespace HambotV2.Llm
         }
 
         /// <summary>
-        /// The tweakable participation knobs — every <c>Llm:Chat:*</c> value except
-        /// <see cref="CheckIntervalMinutes"/> (the global job cadence, not per-guild) and
-        /// <see cref="DefaultDailyReplyCap"/> (has its own command, <c>llmreplycap</c>). Names are lowercase.
+        /// The per-guild tweakable knobs — every <c>Llm:Chat:*</c> value except the global job cadence (<see cref="CheckIntervalMinutes"/>) and <see cref="DefaultDailyReplyCap"/> (own command); names are lowercase.
         /// </summary>
         public static readonly IReadOnlyList<LlmChatKnob> Knobs = new LlmChatKnob[]
         {
@@ -229,7 +221,6 @@ namespace HambotV2.Llm
             new("contextmessages", "Newest same-channel messages added to the prompt besides the triggering message (>=1).", LlmChatKnobKind.Int, 1, chat => chat.ContextMessages, (chat, value) => chat with { ContextMessages = (int)value })
         };
 
-        /// <summary>The knob with the given name (case-insensitive), or null when no such knob exists.</summary>
         public static LlmChatKnob? FindKnob(string? name) =>
             name is null ? null : Knobs.FirstOrDefault(knob => string.Equals(knob.Name, name, StringComparison.OrdinalIgnoreCase));
 
@@ -266,10 +257,6 @@ namespace HambotV2.Llm
         Factor
     }
 
-    /// <summary>
-    /// One tweakable participation knob: its lowercase name, a help line, the valid range, and how
-    /// to read it from — and apply an override on — an <see cref="LlmChatSettings"/>.
-    /// </summary>
     internal sealed record LlmChatKnob(
         string Name,
         string Description,

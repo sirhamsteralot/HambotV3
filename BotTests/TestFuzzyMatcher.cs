@@ -12,9 +12,7 @@ using System.Threading.Tasks;
 namespace BotTests
 {
     /// <summary>
-    /// The shared fuzzy matcher at its boundaries and the unknown-command suggestion path
-    /// through the real pipeline: typo → suggestion, garbage → plain reply, tier exclusion,
-    /// the DM scope, and custom-response candidates.
+    /// The shared fuzzy matcher at its boundaries and the unknown-command suggestion path through the real pipeline.
     /// </summary>
     [TestClass]
     public sealed class TestFuzzyMatcher
@@ -91,8 +89,7 @@ namespace BotTests
                     .Setup(service => service.TryBeginInvocation(It.IsAny<ulong?>(), It.IsAny<ulong>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IDatabaseContext>()))
                     .Returns(CooldownCheck.Allowed);
 
-                // One tier-0 custom response in the guild; a suggestion for it proves the
-                // guild's response names are candidates alongside the built-ins.
+                // One tier-0 custom response in the guild; a suggestion for it proves the guild's response names are candidates alongside the built-ins.
                 Store(response =>
                 {
                     response.CustomResponses.Add(new DatabaseContext.CustomResponse

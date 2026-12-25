@@ -14,10 +14,7 @@ using System.Threading.Tasks;
 namespace BotTests
 {
     /// <summary>
-    /// The slash surface: the interaction→command-line
-    /// mapping, the virtual invocation through the real pipeline (shared tiers, cooldowns,
-    /// audit outcomes, DM scope), and the registration contract (every slash-eligible command
-    /// yields a valid definition, ineligible ones none).
+    /// Covers the slash surface: the interaction→command-line mapping, virtual invocation through the real pipeline, and the registration contract.
     /// </summary>
     [TestClass]
     public sealed class TestSlashCommands
@@ -127,7 +124,6 @@ namespace BotTests
             Assert.IsNotNull(reminders.ApplicationCommand);
             Assert.AreEqual(0, reminders.ApplicationCommand!.Options.Count, "A no-argument command registers without options.");
 
-            // The free-form fallback: one optional 'arguments' string option.
             var remindMe = (ICommand)commandService.Commands["remindme"];
             ApplicationCommandOption freeForm = remindMe.ApplicationCommand!.Options.Single();
             Assert.AreEqual(ApplicationCommandOption.FreeFormOptionName, freeForm.Name);
@@ -351,7 +347,6 @@ namespace BotTests
                 return new Mock<IMessageChannel>().Object;
             }
 
-            /// <summary>A guild origin channel: carries the guild id and its owner, like a real text channel.</summary>
             public IMessageChannel CreateGuildChannel(ulong ownerId = GuildOwnerId)
             {
                 var guild = new Mock<IGuild>();
@@ -394,8 +389,7 @@ namespace BotTests
         [TestMethod]
         public async Task VirtualInvocation_HelpPageCarriesItsPaginationButtons()
         {
-            // The invoker acts as the configured bot owner, so the list spans multiple pages —
-            // the interaction reply re-posts the captured buttons, and a click re-enters this seam.
+            // The invoker acts as the configured bot owner, so the list spans multiple pages; the interaction reply re-posts the captured buttons.
             var pipeline = new VirtualPipeline { BotOwnerId = InvokerId.ToString() };
 
             VirtualCommandResult result = await RunAsync(pipeline, pipeline.CreateGuildChannel(), "help 2");
@@ -411,8 +405,7 @@ namespace BotTests
             var pipeline = new VirtualPipeline();
             pipeline.GuildSettings.Setup(service => service.GetCommandIdentifier(GuildId)).Returns("?");
 
-            // The runner prefixes the guild's effective identifier, so the command line still
-            // resolves — a text message with that identifier would work the same way.
+            // The runner prefixes the guild's effective identifier, so the command line still resolves.
             VirtualCommandResult result = await RunAsync(pipeline, pipeline.CreateGuildChannel(), "reminders");
 
             Assert.AreEqual(CommandOutcome.Executed, result.Outcome);
@@ -476,8 +469,7 @@ namespace BotTests
         {
             var pipeline = new VirtualPipeline();
 
-            // A DM origin channel is not a guild channel, so userpermission hits its guild
-            // guard: the DM scope reply is captured exactly as for a text DM.
+            // A DM origin channel is not a guild channel, so userpermission hits its guild guard and the DM-scope reply is captured.
             VirtualCommandResult result = await RunAsync(pipeline, pipeline.CreateDirectMessageChannel(), "userpermission <@42> 1");
 
             Assert.AreEqual(CommandOutcome.Executed, result.Outcome);
@@ -515,12 +507,10 @@ namespace BotTests
         {
             var pipeline = new VirtualPipeline();
 
-            // The invoker acts as the guild owner (the tier escalation guard needs a tier above
-            // the target's), exactly like a real admin would.
+            // The invoker acts as the guild owner — the tier escalation guard needs a tier above the target's.
             IMessageChannel guildChannel = pipeline.CreateGuildChannel(ownerId: InvokerId);
 
-            // The mapped userpermission invocation from CommandLine_TypedOptionsJoinInDeclarationOrder,
-            // executed against a real database: the mention parses, the tier applies.
+            // The mapped userpermission invocation from CommandLine_TypedOptionsJoinInDeclarationOrder, executed against a real database.
             VirtualCommandResult slashResult = await RunAsync(pipeline, guildChannel, "userpermission <@42> 1");
             Assert.AreEqual(CommandOutcome.Executed, slashResult.Outcome);
             StringAssert.Contains(slashResult.Replies[0].Text, "Updated permission tier for user <@42> to 1");
@@ -544,8 +534,7 @@ namespace BotTests
 
             Assert.AreEqual(CommandOutcome.Executed, result.Outcome);
 
-            // The handler's per-invocation context is disposed after the run; the in-memory
-            // store survives, so the reminder is read back through a fresh context.
+            // The handler's per-invocation context is disposed after the run; the in-memory store survives, so the reminder is read back through a fresh context.
             using var reader = pipeline.CreateDatabaseReader();
             DatabaseContext.Reminder reminder = reader.Reminders.Single();
             Assert.AreEqual(invocationTime.UtcDateTime.AddHours(1), reminder.DueAtUtc, "The reminder is scheduled from the invocation timestamp.");

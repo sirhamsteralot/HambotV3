@@ -83,7 +83,7 @@ namespace BotTests
         [TestMethod]
         public void BackupStatusFileReader_Reads_The_Sidecar_Status_File()
         {
-            // The exact shape scripts/backup/run-backup.sh writes (jq camelCase JSON) — the
+            // The exact shape scripts/backup/run-backup.sh writes (jq camelCase JSON).
             string directory = Path.Combine(Path.GetTempPath(), "hambotv2-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             try
@@ -400,8 +400,7 @@ namespace BotTests
             var harness = new PipelineHarness();
             harness.Maintenance.Enter();
 
-            // The registry was built without a backup manager, so the restore command reports
-            // "not configured" — but crucially it is not declined by the maintenance gate.
+            // The registry was built without a backup manager, so the restore command reports "not configured" — but crucially it is not declined by the maintenance gate.
             List<string> replies = await harness.HandleAsync("!restorebackup x", BotOwnerId);
 
             Assert.AreEqual(1, replies.Count);
@@ -504,10 +503,7 @@ namespace BotTests
             }
         }
 
-        /// <summary>/// Polls until the condition holds. Between polls the fake clock is nudged forward one
-        /// second so timer-chained waits (the fallback poll, the maintenance re-check) keep making
-        /// progress even while the loop is between awaits on the thread pool.
-        ///</summary>
+        /// <summary>Polls until the condition holds, nudging the fake clock one second between polls so timer-chained waits (the fallback poll, the maintenance re-check) keep making progress.</summary>
         private static async Task WaitUntilAsync(Func<bool> condition, FakeTimeProvider time, int timeoutMilliseconds = 10_000)
         {
             for (int attempt = 0; attempt < timeoutMilliseconds / 25 && !condition(); attempt++)
@@ -528,7 +524,6 @@ namespace BotTests
 
             await harness.StartAsync();
 
-            // Let several delivery passes' worth of time pass while maintenance is active.
             for (int attempt = 0; attempt < 40; attempt++)
             {
                 await Task.Delay(25);
@@ -549,8 +544,7 @@ namespace BotTests
         [TestMethod]
         public void Connection_Uri_Converts_The_Npgsql_Connection_String_For_Pg_Tools()
         {
-            // pg_dump/pg_restore speak libpq, not Npgsql keyword syntax — the manager must
-            // translate ("Server=…;User Id=…" → postgresql://user:pass@host:port/database).
+            // pg_dump/pg_restore speak libpq, not Npgsql keyword syntax — the manager must translate ("Server=…;User Id=…" → postgresql://user:pass@host:port/database).
             string uri = ProcessBackupManager.BuildPostgresUri(
                 "Server=db;Port=5432;Database=hambotdb;User Id=hambot;Password=postgrepass");
 

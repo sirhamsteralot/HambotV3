@@ -4,9 +4,7 @@ using HambotV2.ReactionHighscores;
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
     /// <summary>
-    /// Registers the reaction-highscore commands: the on-demand board (tier 0, text-only) and the admin
-    /// commands (tier 2, slash-eligible). The optional dependencies flow through from DI; null keeps the
-    /// registry usable in tests (the affected commands then report "not configured" at execution time).
+    /// The optional dependencies flow through from DI; null keeps the registry usable in tests (the affected commands then report "not configured" at execution time).
     /// </summary>
     internal static class RegisterReactionHighscoreCommands
     {

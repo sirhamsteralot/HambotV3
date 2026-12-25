@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HambotV2 critical-CVE autofix (FR-214, design §5.4).
+# HambotV2 critical-CVE autofix (design §5.4).
 #
 # Invoked by Jenkinsfile.security-fix after the scan job's artifacts were copied
 # into the workspace. It reads the Trivy JSON reports archived by the last build

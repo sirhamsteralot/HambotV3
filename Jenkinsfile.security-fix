@@ -1,4 +1,4 @@
-// Weekly critical-CVE autofix pipeline for HambotV2 (design §5.4, FR-214).
+// Weekly critical-CVE autofix pipeline for HambotV2 (design §5.4).
 //
 // Point a dedicated Jenkins Pipeline job at this file ("Pipeline script from
 // SCM", script path "Jenkinsfile.security-fix") — NOT the main build/deploy job
@@ -67,7 +67,7 @@ pipeline {
         // Fire when the scan job finishes, not on a clock: threshold UNSTABLE
         // means the trigger fires for SUCCESS and UNSTABLE — i.e. every
         // completed scan, clean or with findings (the scan is UNSTABLE exactly
-        // when HIGH/CRITICAL findings exist, FR-126) — but NOT for FAILURE or
+        // when HIGH/CRITICAL findings exist, design §5.3) — but NOT for FAILURE or
         // ABORTED, so a broken scan (tool/DB failure) never produces a PR.
         upstream(upstreamProjects: "${env.SECURITY_JOB}", threshold: hudson.model.Result.UNSTABLE)
     }
@@ -89,7 +89,7 @@ pipeline {
                 // Last result of the security scan job: its archived
                 // security/** tree (SBOMs + cve-report.*.json). A scan whose
                 // tooling broke fails here loudly instead of silently fixing
-                // nothing — same philosophy as the scan itself (FR-126).
+                // nothing — same philosophy as the scan itself (design §5.3).
                 sh 'mkdir -p scan-results autofix .tools'
                 copyArtifacts projectName: "${env.SECURITY_JOB}", selector: lastWithArtifacts(), target: 'scan-results'
                 sh 'ls -la scan-results/security/'

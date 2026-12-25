@@ -13,11 +13,7 @@ using Moq;
 
 namespace BotTests
 {
-    /// <summary>
-    /// Chat participation (Phase B, §3.21) per NFR-34: a fake <see cref="ILlmClient"/>,
-    /// <see cref="FakeTimeProvider"/>, an InMemory database, and an injectable random source —
-    /// no network, no Discord gateway.
-    /// </summary>
+    /// <summary>Chat participation tests on fakes — a fake <see cref="ILlmClient"/>, <see cref="FakeTimeProvider"/>, an InMemory database, and an injectable random source; no network, no Discord gateway.</summary>
     [TestClass]
     public sealed class TestChatParticipation
     {
@@ -75,7 +71,6 @@ namespace BotTests
         private static LlmSettings Settings(LlmChatSettings? chat = null, int budget = 500) =>
             new() { ApiKey = "test-key", DailyRequestBudget = budget, Chat = chat ?? new LlmChatSettings() };
 
-        /// <summary>Test-friendly cadence bounds: 1 message / 1 minute / 1 minute channel cooldown.</summary>
         private static LlmChatSettings LooseBounds() => new()
         {
             MinMessagesBetweenReplies = 1,
@@ -224,7 +219,6 @@ namespace BotTests
             return rig;
         }
 
-        /// <summary>Sends one human guild message through the message path.</summary>
         private static Task SendAsync(Rig rig, string content, ulong authorId = AuthorId, ulong id = 1, ulong[]? mentioned = null, ulong? referencedMessageId = null, ulong channelId = ChannelId, DateTimeOffset? timestamp = null, bool isBot = false)
         {
             var channel = channelId == rig.Channel.Object.Id ? rig.Channel : CreateChannel(channelId, GuildId, rig.Sent, rig);
@@ -522,11 +516,9 @@ namespace BotTests
             await SendAsync(rig, "again <@42>", mentioned: [BotId], id: 6);
             Assert.AreEqual(1, rig.Sent.Count, "channel cooldown: 6 min < 10 since the last reply in this channel");
 
-            // Another channel is not cooled down.
             await SendAsync(rig, "hey <@42>", mentioned: [BotId], id: 7, channelId: OtherChannelId);
             Assert.AreEqual(2, rig.Sent.Count, "a different channel passes the cooldown");
 
-            // After the cooldown passes, the same channel replies again.
             rig.Time.Advance(TimeSpan.FromMinutes(5)); // 11 min since the first reply
             await SendAsync(rig, "hi", id: 8);
             await SendAsync(rig, "hi", id: 9);
@@ -554,7 +546,6 @@ namespace BotTests
             await SendAsync(rig, "hey <@42>", mentioned: [BotId], id: 4);
             Assert.AreEqual(2, rig.Sent.Count, "cap 0 = unlimited");
 
-            // UTC rollover resets the counter.
             rig.Database.GuildSettings.Single(s => s.GuildId == GuildId).LlmReplyDailyCap = 1;
             rig.Database.SaveChanges();
             rig.Time.Advance(TimeSpan.FromHours(13)); // next UTC day

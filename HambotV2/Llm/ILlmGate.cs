@@ -10,12 +10,7 @@ namespace HambotV2.Llm
         int ConsecutiveFailures,
         IReadOnlyDictionary<string, LlmFeatureUsage> Features);
 
-    /// <summary>
-    /// The mandatory entry point for every LLM call: features never call <see cref="ILlmClient"/>
-    /// directly. The gate checks the in-memory kill switch and the per-UTC-day request budget
-    /// first, then calls the client and accounts the usage. A blocked or failed call returns
-    /// null — a failed call is logged and counted, never thrown out.
-    /// </summary>
+    /// <summary>The mandatory entry point for every LLM call (features never call <see cref="ILlmClient"/> directly): the gate checks the kill switch and per-UTC-day budget first, then calls the client and accounts usage; a blocked or failed call returns null — failures are logged and counted, never thrown.</summary>
     internal interface ILlmGate
     {
         /// <summary>True when a client is configured and the budget is not zero.</summary>
@@ -110,8 +105,7 @@ namespace HambotV2.Llm
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // A failed call keeps the current state and counts toward the watchdog's
-                // consecutive-failure alert; it never propagates out of the gate.
+                // A failed call keeps the current state and counts toward the watchdog's consecutive-failure alert; it never propagates out of the gate.
                 _logger.LogError(ex, "LLM {Action} for '{Feature}' failed.", action, feature);
                 _usage.RecordFailure();
                 return null;

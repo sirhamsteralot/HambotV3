@@ -6,10 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
-    /// <summary>
-    /// Stops tracking an emoji: a tracked (group) emoji is removed together with its grouped aliases;
-    /// a grouped alias is removed on its own. Admin tier, guild-only. Every change re-renders the permanent board post.
-    /// </summary>
+    /// <summary>Stops tracking an emoji: a tracked (group) emoji is removed together with its grouped aliases; a grouped alias is removed on its own. Admin tier, guild-only; every change re-renders the permanent board post.</summary>
     internal sealed class ReactionUntrackCommand : ICommand
     {
         private readonly ReactionHighscoreService? _service;

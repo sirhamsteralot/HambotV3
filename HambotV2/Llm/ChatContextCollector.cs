@@ -5,10 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The shared bounded chat reader: the newest messages from the given guilds' readable text
-    /// channels, merged newest-first and capped — only the guilds passed in, never DMs, never
-    /// unlisted guilds. Behind an interface so the loops and prompt assembly are unit-testable
-    /// without a gateway connection.
+    /// The shared bounded chat reader: the newest messages from the given guilds' readable text channels, merged newest-first and capped — only the guilds passed in, never DMs, never unlisted guilds; behind an interface so the loops and prompt assembly are unit-testable without a gateway connection.
     /// </summary>
     internal interface IChatContextCollector
     {
@@ -35,8 +32,7 @@ namespace HambotV2.Llm
         {
             var latest = new List<(DateTimeOffset At, string Author, string Text)>();
 
-            // Only the given guilds are read — the invoking guild for a guild-triggered command,
-            // every opted-in guild for an automatic run; DM-triggered runs pass an empty dictionary.
+            // Only the given guilds are read — the invoking guild for a guild-triggered command, every opted-in guild for an automatic run; DM-triggered runs pass an empty dictionary.
             foreach (var (guildId, allowedChannels) in guilds)
             {
                 if (_client.GetGuild(guildId) is not { } guild)
@@ -44,10 +40,7 @@ namespace HambotV2.Llm
 
                 foreach (SocketTextChannel channel in guild.TextChannels)
                 {
-                    // A non-empty allowlist narrows the read to the listed channels; a channel the
-                    // bot cannot read (50001 Missing Access), that was deleted (404), or that
-                    // otherwise errors is skipped — the remaining readable channels still
-                    // contribute; one bad channel must not fail the whole update.
+                    // A non-empty allowlist narrows the read to the listed channels; a channel the bot cannot read (50001 Missing Access), that was deleted (404), or that otherwise errors is skipped — one bad channel must not fail the whole update.
                     if (allowedChannels.Count > 0 && !allowedChannels.Contains(channel.Id))
                         continue;
                     try
@@ -78,7 +71,6 @@ namespace HambotV2.Llm
         public static string? Format(IEnumerable<(DateTimeOffset At, string Author, string Text)> messages, int maxMessages, int maxCharacters, int maxAgeHours, DateTimeOffset utcNow) =>
             Format(messages.Select(message => (message.At, message.Author, message.Text, false)), maxMessages, maxCharacters, maxAgeHours, utcNow);
 
-        /// <summary>The <see cref="IsBot"/> flag marks the bot's own lines as such (chat participation context, FR-178).</summary>
         public static string? Format(IEnumerable<(DateTimeOffset At, string Author, string Text, bool IsBot)> messages, int maxMessages, int maxCharacters, int maxAgeHours, DateTimeOffset utcNow)
         {
             DateTimeOffset cutoff = utcNow - TimeSpan.FromHours(maxAgeHours);

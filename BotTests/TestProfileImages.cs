@@ -212,11 +212,9 @@ namespace BotTests
             var command = new AvatarCommand(harness.Presence.Object, harness.Downloader);
             var attachment = DiscordTestDoubles.CreateAttachment("https://cdn.example.test/avatar.png", "avatar.png");
 
-            // Two attachments are ambiguous.
             List<string> twoAttachments = await ExecuteAsync(command, "!avatar", attachments: [attachment, attachment]);
             StringAssert.Contains(twoAttachments[0], "exactly one image");
 
-            // An attachment plus a URL argument is ambiguous too.
             List<string> both = await ExecuteAsync(command, "!avatar https://images.example.test/picture.png", attachments: [attachment]);
             StringAssert.Contains(both[0], "not both");
 
@@ -264,7 +262,6 @@ namespace BotTests
             harness.Presence.Verify(p => p.ResetAvatarAsync(), Times.Once);
             StringAssert.Contains(replies[0], "removed");
 
-            // A reset carrying an image is rejected — nothing is downloaded or applied.
             var attachment = DiscordTestDoubles.CreateAttachment("https://cdn.example.test/avatar.png", "avatar.png");
             List<string> withAttachment = await ExecuteAsync(command, "!avatar reset", attachments: [attachment]);
             StringAssert.Contains(withAttachment[0], "reset takes no image");

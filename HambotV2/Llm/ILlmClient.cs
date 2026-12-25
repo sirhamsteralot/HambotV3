@@ -6,11 +6,7 @@ namespace HambotV2.Llm
     /// <summary>The model's reply plus its token usage, for the per-feature accounting.</summary>
     internal sealed record LlmResponse(string Content, int InputTokens, int OutputTokens);
 
-    /// <summary>
-    /// The single seam to the LLM: chat completions. Implementations throw on API errors —
-    /// the gate owns failure handling, accounting, and the guardrails; features never call
-    /// the client directly.
-    /// </summary>
+    /// <summary>The single seam to the LLM: chat completions; implementations throw on API errors — the gate owns failure handling, accounting, and the guardrails, and features never call the client directly.</summary>
     internal interface ILlmClient
     {
         /// <summary>One chat completion against the given model; the caller (the gate) resolves which model to use per call.</summary>

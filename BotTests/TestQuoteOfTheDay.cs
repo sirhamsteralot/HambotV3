@@ -39,9 +39,7 @@ namespace BotTests
             Assert.AreEqual(anchor.AddDays(1), daily.NextBoundary(anchor.AddMinutes(1)));
             Assert.AreEqual(anchor.AddDays(2), daily.NextBoundary(anchor.AddDays(1).AddMinutes(1)));
 
-            // An anchor in the future — the "in 5h" form: with a daily interval the boundaries
-            // before the anchor are a day apart, so the next one after "now" is the anchor
-            // itself, and the first publication lands at exactly that time.
+            // An anchor in the future (the "in 5h" form): with a daily interval the next boundary after "now" is the anchor itself, so the first publication lands at exactly that time.
             var fiveHoursAhead = new QuoteOfTheDaySchedule(ChannelId, TimeSpan.FromDays(1), anchor.AddHours(5));
             Assert.AreEqual(anchor.AddHours(5) - TimeSpan.FromDays(1), fiveHoursAhead.CurrentBoundary(anchor));
             Assert.AreEqual(anchor.AddHours(5), fiveHoursAhead.NextBoundary(anchor));
@@ -274,8 +272,7 @@ namespace BotTests
             await harness.SeedGuildAsync(GuildId, ChannelId, quotes: ["first", "second", "third"]);
             var service = harness.Service;
 
-            // A fresh in-process state stands in for a restart several boundaries later: the
-            // boundaries that passed meanwhile are skipped, never caught up.
+            // A fresh in-process state stands in for a restart several boundaries later: the boundaries that passed meanwhile are skipped, never caught up.
             await service.RunPassAsync(Day1Midnight.AddDays(3).AddHours(12));
             Assert.AreEqual(0, harness.Sender.Sent.Count, "No catch-up burst after downtime");
 
@@ -327,8 +324,7 @@ namespace BotTests
             using var stop = new CancellationTokenSource();
             Task loop = harness.Service.CreateJobHost().RunAsync(stop.Token);
 
-            // The first tick at Day1Noon baselines; hourly advances up to 11 h later publish nothing
-            // (the first boundary, Day2Midnight, is 12 h after the start).
+            // The first tick at Day1Noon baselines; hourly advances up to 11 h later publish nothing (the first boundary, Day2Midnight, is 12 h after the start).
             for (int hour = 1; hour <= 11; hour++)
             {
                 harness.Time.Advance(TimeSpan.FromHours(1));
@@ -357,7 +353,6 @@ namespace BotTests
             await Task.Delay(100);
 
             harness.Maintenance.Enter();
-            // A whole day passes in maintenance mode: nothing publishes.
             for (int hour = 0; hour < 24; hour++)
             {
                 harness.Time.Advance(TimeSpan.FromHours(1));
@@ -366,8 +361,7 @@ namespace BotTests
             Assert.AreEqual(0, harness.Sender.Sent.Count, "No publication while maintenance mode is active");
 
             harness.Maintenance.Exit();
-            // The loop observes the end of maintenance within one fallback poll and re-baselines:
-            // the boundary that passed during maintenance is skipped, not caught up.
+            // The loop observes the end of maintenance within one fallback poll and re-baselines: the boundary that passed during maintenance is skipped, not caught up.
             for (int i = 0; i < 6; i++)
             {
                 harness.Time.Advance(TimeSpan.FromSeconds(10));

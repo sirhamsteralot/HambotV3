@@ -1,9 +1,9 @@
-// Weekly dependency security scan pipeline for HambotV2 (design §5.3, FR-121–FR-126).
+// Weekly dependency security scan pipeline for HambotV2 (design §5.3).
 //
 // Point a dedicated Jenkins Pipeline job at this file ("Pipeline script from SCM",
 // script path "Jenkinsfile.security") — NOT the main build/deploy job. The job:
 //   - runs weekly via the cron trigger below (Sundays 04:00 in the controller's
-//     timezone; FR-121 says 04:00 UTC — run the controller on UTC or adjust),
+//     timezone; design §5.3 schedules 04:00 UTC — run the controller on UTC or adjust),
 //   - needs the .NET 10 SDK on its PATH (same install as the main pipeline),
 //   - needs Docker on the agent (build + save the deployment image for scanning),
 //   - needs outbound network access (NuGet, GitHub releases, the Trivy
@@ -74,7 +74,7 @@ pipeline {
 
         stage('Image') {
             steps {
-                // Build and save the deployment image for the FR-123 coverage:
+                // Build and save the deployment image for the image scan (design §5.3):
                 // the base image layers and apt packages the NuGet graph cannot
                 // see. Scan-only — never pushed, never started, never tagged as
                 // anything the stack uses.
@@ -94,7 +94,7 @@ pipeline {
 
         stage('Scan') {
             steps {
-                // Findings never fail a stage (--exit-code 0, FR-126); tool or
+                // Findings never fail a stage (--exit-code 0, design §5.3); tool or
                 // vulnerability-DB failures do, so a broken scan is red in the
                 // Jenkins UI, not silent.
                 sh '''
@@ -131,13 +131,13 @@ pipeline {
                     done
                     # The result policy gates on the deployed tree only: the
                     # HambotV2 SBOM and the image. BotTests findings are
-                    # informational (FR-126).
+                    # informational (design §5.3).
                     jq -s '[.[] | .Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH" or .Severity=="CRITICAL")] | length' security/cve-report.hambotv2.json security/cve-report.image.json > security/deployed-high-critical-count.txt
                 '''
                 script {
                     def deployedFindings = readFile('security/deployed-high-critical-count.txt').trim().toInteger()
                     if (deployedFindings > 0) {
-                        // UNSTABLE, never FAILED (FR-126): findings are visible
+                        // UNSTABLE, never FAILED (design §5.3): findings are visible
                         // in the Jenkins build status without blocking build
                         // history or re-runs.
                         currentBuild.result = 'UNSTABLE'

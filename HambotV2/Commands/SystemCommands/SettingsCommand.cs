@@ -5,11 +5,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.SystemCommands
 {
     /// <summary>
-    /// Manages the invoking guild's bot settings. Guild overrides fall back to
-    /// the global defaults from appsettings.json when unset. Admin-only by default, mirroring the
-    /// permission-management commands; the bot owner can manage any guild by running the
-    /// command there. All LLM settings (model, persona, chat context, channels) live under
-    /// the <c>llm</c> command instead.
+    /// Guild overrides fall back to the global appsettings.json defaults when unset; the bot owner can manage any guild by running the command there; all LLM settings (model, persona, chat context, channels) live under the <c>llm</c> command instead.
     /// </summary>
     internal class SettingsCommand : ICommand
     {
@@ -21,16 +17,12 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.Admin;
         public CommandCategory Category => CommandCategory.PermissionsAndSettings;
 
-        /// <summary>
-        /// Slash surface: the operation stays free-form — the subcommands
-        /// (<c>commandidentifier</c>, <c>cooldown</c>) parse exactly as on the text surface.
-        /// </summary>
+        /// <summary>Slash surface: the operation stays free-form — the subcommands parse exactly as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Omit to show, or set: commandidentifier, cooldown");
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Guild settings are per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server settings and is only available in servers");
@@ -87,10 +79,7 @@ namespace HambotV2.Commands.SystemCommands
         }
 
         /// <summary>
-        /// Manages the guild's per-tier cooldown override. The escalation guard mirrors
-        ///: an invoker may only configure tiers strictly below their own, so nobody can
-        /// loosen the throttle that governs their own level; the bot owner (tier 4, never bound
-        /// by a guild override) may configure any tier.
+        /// An invoker may only configure tiers strictly below their own, so nobody can loosen the throttle that governs their own level; the bot owner (tier 4, never bound by a guild override) may configure any tier.
         /// </summary>
         private async Task HandleCooldown(IMessage message, ICommandContext context, ulong guildId, CommandArguments arguments)
         {

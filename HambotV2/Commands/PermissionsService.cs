@@ -22,8 +22,7 @@ namespace HambotV2.Commands
         {
             if (guildId is null)
             {
-                // DM scope: everyone acts at owner tier, the configured bot owner at bot
-                // owner tier — no per-guild state is read.
+                // DM scope: everyone acts at owner tier, the configured bot owner at bot-owner tier — no per-guild state is read.
                 return Task.FromResult(overrides.EffectiveTierOf(userDiscordId, PermissionTier.Owner));
             }
 

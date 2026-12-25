@@ -6,11 +6,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>
-    /// The per-guild daily participation reply cap (FR-179): how many chat replies the bot may
-    /// post in this server per UTC day; 0 = unlimited, reset restores the configured
-    /// <c>Llm:Chat:DefaultDailyReplyCap</c>. Admin tier, guild-only.
-    /// </summary>
+    /// <summary>The per-guild daily participation reply cap: how many chat replies the bot may post in this server per UTC day; 0 = unlimited, reset restores the configured <c>Llm:Chat:DefaultDailyReplyCap</c>. Admin tier, guild-only.</summary>
     internal sealed class LlmReplyCapCommand : ICommand
     {
         private readonly LlmSettings? _settings;
@@ -32,7 +28,6 @@ namespace HambotV2.Commands.LlmCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // The cap is per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("The 'llmreplycap' setting is per-server and only available in servers.");

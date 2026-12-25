@@ -1,14 +1,7 @@
 namespace HambotV2.ReactionHighscores
 {
     /// <summary>
-    /// The bounds from the optional <c>ReactionHighscores</c> configuration section:
-    /// the per-guild caps (<c>MaxTrackedEmojisPerGuild</c>,
-    /// default 20, <c>MaxExcludedMessagesPerGuild</c>, default 100), the on-demand board size (<c>TopCount</c>,
-    /// default 10), the permanent board post size (<c>BoardTopCount</c>, default 5), the minimum interval
-    /// between edits of one bot-maintained post (<c>PostEditMinIntervalSeconds</c>, default 30).
-    /// A null or invalid entry falls back to the default, so a typo in configuration degrades to the
-    /// shipped value instead of breaking the feature — the same treatment <c>LinkFixSettings</c> gets.
-    /// The announcement/board channels and the tracked/excluded sets are runtime state (commands), never config.
+    /// The bounds from the optional <c>ReactionHighscores</c> configuration section; a null or invalid entry degrades to the shipped default instead of breaking the feature. The announcement/board channels and the tracked/excluded sets are runtime state, never config.
     /// </summary>
     internal sealed record ReactionHighscoresSettings
     {
@@ -18,10 +11,8 @@ namespace HambotV2.ReactionHighscores
         internal const int DefaultBoardTopCount = 5;
         internal const int DefaultPostEditMinIntervalSeconds = 30;
 
-        /// <summary>Cap on a guild's tracked-emoji set.</summary>
         public int MaxTrackedEmojisPerGuild { get; init; } = DefaultMaxTrackedEmojisPerGuild;
 
-        /// <summary>Cap on a guild's excluded-message set.</summary>
         public int MaxExcludedMessagesPerGuild { get; init; } = DefaultMaxExcludedMessagesPerGuild;
 
         /// <summary>Default and cap of the on-demand board's top N.</summary>

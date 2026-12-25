@@ -9,8 +9,7 @@ using HambotV2.Maintenance;
 namespace HambotV2.LinkFix
 {
     /// <summary>
-    /// The link-repost listener: an opted-in guild's member message carrying an X/Twitter or Reddit link gets one
-    /// follow-up with the same posts on a fixed-embed mirror. A host swap — only the Reddit video gate fetches.
+    /// Reposts an opted-in guild's X/Twitter or Reddit links on a fixed-embed mirror — a host swap only. See docs/software-design.md §3.23.
     /// </summary>
     internal sealed class EmbedLinkRepostService
     {
@@ -46,11 +45,9 @@ namespace HambotV2.LinkFix
             _maintenanceMode = maintenanceMode;
         }
 
-        /// <summary>Subscribes the repost handler to the shared gateway client, beside the pagination attach.</summary>
         public void Attach(DiscordSocketClient client)
         {
-            // Started, not awaited: the handler waits on the preview check and on Discord, while the
-            // gateway dispatches events one at a time — awaiting here would stall every later message.
+            // Started, not awaited: the gateway dispatches events one at a time, so awaiting here would stall every later message.
             client.MessageReceived += message =>
             {
                 _ = HandleSafelyAsync(message);
@@ -71,7 +68,7 @@ namespace HambotV2.LinkFix
             }
         }
 
-        /// <summary>One message through the skip rules, the rewrite, and the bounds; anything that fails is dropped.</summary>
+        /// <summary>A failed repost is dropped, never retried.</summary>
         internal async Task HandleMessageAsync(IMessage message)
         {
             // Nothing is scanned during a restore, and nothing is queued for later.
@@ -108,8 +105,7 @@ namespace HambotV2.LinkFix
 
             string content = string.Join('\n', links.Select(link => link.Url));
 
-            // Suppression is per message and all-or-nothing, so it only makes sense when the repost carries
-            // every link: a message that also holds a link the bot left alone keeps its own previews.
+            // Suppression is all-or-nothing per message, so it only applies when the repost carries every link.
             bool replacedEveryLink = links.Count == LinkRewriter.CountLinks(message.Content);
 
             bool posted = false;
@@ -127,8 +123,7 @@ namespace HambotV2.LinkFix
             }
             catch (Exception ex)
             {
-                // Logged without content, swallowed, never retried: a failed repost is not a health
-                // signal. The claimed window is handed back — only a posted repost consumes it.
+                // Swallowed, never retried, logged without content; the claimed window is handed back — only a posted repost consumes it.
                 ReleaseChannelRepost(message.Channel.Id, claim);
                 _logger.LogError(ex,
                     "Link repost {Outcome} in guild {GuildId}, channel {ChannelId}: {LinkCount} link(s).",
@@ -141,8 +136,7 @@ namespace HambotV2.LinkFix
         }
 
         /// <summary>
-        /// Hides the original message's embeds so the faulty preview does not sit beside its replacement: Discord's
-        /// per-message flag, the only edit a bot may make to a member's message (needs Manage Messages).
+        /// Discord's per-message SuppressEmbeds flag — the only edit a bot may make to a member's message (needs Manage Messages).
         /// </summary>
         private async Task SuppressOriginalEmbedsAsync(IMessage message)
         {
@@ -155,8 +149,7 @@ namespace HambotV2.LinkFix
             }
             catch (HttpException ex) when (ex.DiscordCode == DiscordErrorCode.MissingPermissions || ex.DiscordCode == (DiscordErrorCode)50001)
             {
-                // The replacement stands and the original keeps its embed. A server that never granted Manage
-                // Messages would otherwise log a warning on every repost, so this is a debug line.
+                // A server that never granted Manage Messages would otherwise warn on every repost, so this is a debug line.
                 _logger.LogDebug(
                     "Link repost could not suppress the original embeds in channel {ChannelId} ({ErrorCode}).",
                     message.Channel.Id, ex.DiscordCode);
@@ -171,8 +164,7 @@ namespace HambotV2.LinkFix
         }
 
         /// <summary>
-        /// The Reddit video gate: a Reddit link is kept only when its mirror's preview declares a video, so a text
-        /// or image post is dropped. X/Twitter links and operator-added origins are never checked; a failure drops.
+        /// The Reddit video gate: a Reddit link is kept only when its mirror's preview declares a video; other shapes are never checked, and a probe failure drops the link.
         /// </summary>
         private async Task<IReadOnlyList<RewrittenLink>> SelectRepostableAsync(IReadOnlyList<RewrittenLink> links)
         {
@@ -183,8 +175,7 @@ namespace HambotV2.LinkFix
             if (redditLinks.Count == 0)
                 return links;
 
-            // Checked concurrently: a slow or dead mirror costs one timeout for the message, not one
-            // per link.
+            // Checked concurrently: a slow or dead mirror costs one timeout per message, not per link.
             bool[] verdicts = await Task.WhenAll(redditLinks.Select(link => _videoProbe.HasVideoAsync(link.Url)));
 
             var videoUrls = new HashSet<string>(StringComparer.Ordinal);
@@ -197,7 +188,6 @@ namespace HambotV2.LinkFix
             return links.Where(link => link.Shape != LinkPathShape.RedditThread || videoUrls.Contains(link.Url)).ToList();
         }
 
-        /// <summary>The guild's opt-in: the one database read, made only for a message that matched.</summary>
         private async Task<bool> IsOptedInAsync(ulong guildId, CancellationToken cancellationToken = default)
         {
             using IServiceScope scope = _scopeFactory.CreateScope();
@@ -206,10 +196,7 @@ namespace HambotV2.LinkFix
         }
 
         /// <summary>
-        /// Reserves the channel's cooldown window; false while the window is still running. Zero or
-        /// negative <c>LinkFix:ChannelCooldownSeconds</c> disables the bound entirely. The claim is
-        /// taken before the send so two concurrent messages cannot both post, and handed back by
-        /// <see cref="ReleaseChannelRepost"/> when the send fails.
+        /// The claim is taken before the send so two concurrent messages cannot both post, and handed back on failure; zero or negative cooldown disables the bound.
         /// </summary>
         private bool TryClaimChannelRepost(ulong channelId, DateTimeOffset now, out DateTimeOffset claim)
         {

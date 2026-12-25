@@ -5,9 +5,7 @@ using System.Text.Json;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The Mistral chat-completions implementation over a shared <see cref="HttpClient"/>.
-    /// Registered only when an API key is configured; every failure surfaces as a
-    /// <see cref="LlmClientException"/> for the gate to handle.
+    /// The Mistral chat-completions implementation over a shared <see cref="HttpClient"/>; registered only when an API key is configured, and every failure surfaces as a <see cref="LlmClientException"/> for the gate to handle.
     /// </summary>
     internal sealed class MistralLmClient : ILlmClient
     {

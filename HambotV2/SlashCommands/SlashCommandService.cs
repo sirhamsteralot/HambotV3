@@ -6,13 +6,7 @@ using Microsoft.Extensions.Configuration;
 namespace HambotV2.SlashCommands
 {
     /// <summary>
-    /// The slash surface: opt-in via <c>SlashCommands:Enabled</c>.
-    /// After the gateway connects it pushes one application-command definition per slash-eligible
-    /// command (a bulk global overwrite, idempotent on every boot), and executes invocations
-    /// through the real command pipeline via the shared virtual-invocation seam — so permission
-    /// tiers, cooldown keys, audit events, and error semantics are identical to the text surface.
-    /// Every reply is posted ephemeral: a slash invocation and its outcome are visible only to
-    /// the invoker, while the text surface remains the public one.
+    /// The opt-in slash surface (<c>SlashCommands:Enabled</c>): invocations run through the real command pipeline via the virtual-invocation seam. See docs/software-design.md §3.15.
     /// </summary>
     internal sealed class SlashCommandService
     {
@@ -34,10 +28,8 @@ namespace HambotV2.SlashCommands
             Enabled = ParseEnabled(configuration["SlashCommands:Enabled"]);
         }
 
-        /// <summary>False (the default) keeps the slash surface off: nothing registers, nothing executes.</summary>
         public bool Enabled { get; }
 
-        /// <summary>Subscribes the registration pass and the interaction handler to the shared gateway client.</summary>
         public void Attach()
         {
             _client.Ready += OnReadyAsync;
@@ -46,8 +38,7 @@ namespace HambotV2.SlashCommands
 
         private async Task OnReadyAsync()
         {
-            // Ready fires on every (re)connect; the registration pass runs once per boot — the
-            // bulk overwrite itself is idempotent anyway.
+            // Ready fires on every (re)connect; register once per boot — the bulk overwrite is idempotent anyway.
             if (_registered)
                 return;
 
@@ -60,13 +51,11 @@ namespace HambotV2.SlashCommands
             }
             catch (Exception ex)
             {
-                // A failed registration disables the slash surface but never the bot: the text
-                // surface keeps working.
+                // A failed registration disables the slash surface, never the bot — the text surface keeps working.
                 _logger.LogCritical(ex, "Registering the application commands with Discord failed; the slash surface stays unavailable this boot.");
             }
         }
 
-        /// <summary>Builds the definitions from the registry and pushes them as one bulk global overwrite.</summary>
         internal async Task<int> RegisterApplicationCommandsAsync()
         {
             if (!_commandService.CommandsRegistered)
@@ -75,8 +64,7 @@ namespace HambotV2.SlashCommands
             var properties = new List<ApplicationCommandProperties>();
             foreach (ICommand command in _commandService.Commands.Values.OrderBy(command => command.Name, StringComparer.Ordinal))
             {
-                // Only the declared commands register: administrative/configuration and
-                // user-scoped commands; the rest stay text-only.
+                // Only commands that declare an ApplicationCommand register; the rest stay text-only.
                 if (command.ApplicationCommand is null)
                     continue;
 
@@ -92,8 +80,7 @@ namespace HambotV2.SlashCommands
 
         private static ApplicationCommandProperties BuildProperties(ApplicationCommandDefinition definition)
         {
-            // The builder is Discord.Net's creation path for the slash payload (the properties
-            // type itself has no public constructor).
+            // SlashCommandBuilder is Discord.Net's creation path — ApplicationCommandProperties has no public constructor.
             var builder = new SlashCommandBuilder()
                 .WithName(definition.Name)
                 .WithDescription(definition.Description);
@@ -128,8 +115,7 @@ namespace HambotV2.SlashCommands
         {
             try
             {
-                // Acknowledge immediately: the pipeline may take a moment, and the
-                // deferred state resolves into the followups below.
+                // Acknowledge immediately — the pipeline may take a moment; the deferral resolves into the followups below.
                 await command.DeferAsync(ephemeral: true);
 
                 if (!_commandService.Commands.TryGetValue(command.Data.Name, out ICommand? serviceCommand)
@@ -149,8 +135,7 @@ namespace HambotV2.SlashCommands
                 var invocation = new VirtualCommandInvocation(command.User, command.Channel, commandLine, command.CreatedAt);
                 VirtualCommandResult result = await _virtualCommandRunner.RunAsync(invocation);
 
-                // Every reply is visible only to the invoker: the slash surface is a
-                // private conversation with the bot, the text surface stays the public one.
+                // Replies are ephemeral — the slash surface is private to the invoker; the text surface stays public.
                 foreach (VirtualCommandReply reply in result.Replies)
                     await command.FollowupAsync(reply.Text, components: reply.Components, ephemeral: true);
             }
@@ -172,7 +157,6 @@ namespace HambotV2.SlashCommands
             }
         }
 
-        /// <summary>An absent or invalid value falls back to the default (false).</summary>
         private static bool ParseEnabled(string? configuredValue)
         {
             return bool.TryParse(configuredValue, out bool enabled) && enabled;

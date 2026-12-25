@@ -3,19 +3,10 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>One help-list group: a command category plus its pre-rendered command lines.</summary>
     internal sealed record CommandGroup(CommandCategory Category, IReadOnlyList<string> Lines);
 
     /// <summary>
-    /// Lists the commands available to the invoking user, or shows detailed help for one
-    /// command. The list groups the commands by category — a group renders as a bold header
-    /// over its alphabetized command lines, and a category with nothing visible to the invoker
-    /// is omitted entirely. The list is paginated (10 commands per page, never splitting a
-    /// group that fits whole); a page is requested with a numeric argument (<c>!help 2</c>) or,
-    /// interactively, with the previous/next buttons attached to a multi-page list. The command
-    /// is exposed on both surfaces — text and <c>/help</c> — and unknown commands and commands
-    /// above the user's tier get the same generic reply, so the existence of higher-tier
-    /// commands is never revealed.
+    /// Lists the invoker's available commands grouped by category (paginated, 10 per page, groups never split) or shows one command's detail; unknown and above-tier commands get the same generic reply, so higher-tier commands are never revealed.
     /// </summary>
     internal class HelpCommand : ICommand
     {
@@ -32,8 +23,7 @@ namespace HambotV2.Commands.SystemCommands
 
         public int DefaultPermissionTier => PermissionTier.Everyone;
 
-        // A page holds at most 10 commands; the character budget below stays as a secondary
-        // guard so a page of long lines still fits Discord's 2000-character message limit.
+        // A page holds at most 10 commands; the character budget below is a secondary guard so a page of long lines still fits Discord's 2000-character message limit.
         internal const int MaxPageLines = 10;
         internal const int MaxPageLength = 1800;
 
@@ -86,9 +76,7 @@ namespace HambotV2.Commands.SystemCommands
             if (multiPage)
                 pageText += Environment.NewLine + $"Use {context.CommandIdentifier}help <pageNumber> to see another page.";
 
-            // The buttons ride along on every surface: a real channel renders them, the
-            // virtual channel captures them for the interaction reply. They encode the
-            // invoker, so only they can page through their own list.
+            // The buttons ride along on every surface (a real channel renders them, the virtual channel captures them); they encode the invoker, so only they can page through their own list.
             await message.Channel.SendMessageAsync(pageText, components: HelpPagination.BuildButtons(message.Author.Id, requestedPage, pages.Count));
         }
 
@@ -116,11 +104,7 @@ namespace HambotV2.Commands.SystemCommands
         }
 
         /// <summary>
-        /// Splits the grouped command list into pages of at most <see cref="MaxPageLines"/> command lines
-        /// each, never exceeding <paramref name="maxPageLength"/> characters per page (line breaks
-        /// included), with one group per page-section: a group that fits within a full page's budget is
-        /// never split across pages, a group that alone exceeds it is split with its header repeated on
-        /// each continuation page, and a single line always forms a page even if it alone exceeds the budget.
+        /// Splits the groups into pages of at most <see cref="MaxPageLines"/> lines and <paramref name="maxPageLength"/> characters; a group that fits a whole page is never split, one that alone exceeds the budget is split with its header repeated, and a single line always forms a page.
         /// </summary>
         internal static List<string> BuildPages(IReadOnlyList<CommandGroup> groups, int maxPageLength = MaxPageLength)
         {
@@ -207,8 +191,7 @@ namespace HambotV2.Commands.SystemCommands
 
             if (requiredTier > userTier)
             {
-                // Deliberately identical to the reply for unknown commands: the reply must
-                // not reveal whether the command exists at a higher tier.
+                // Deliberately identical to the unknown-command reply: it must not reveal whether the command exists at a higher tier.
                 await SendGenericUnavailableReply(message);
                 return;
             }

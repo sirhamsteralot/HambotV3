@@ -3,12 +3,7 @@ using System.Text;
 namespace HambotV2.Commands
 {
     /// <summary>
-    /// The one seam for downloading URL content (attachment CDN links, user-supplied image
-    /// URLs): text or bytes over a single shared HttpClient, each response capped at a
-    /// caller-supplied byte limit so a huge response fails the download instead of exhausting
-    /// memory. Content validation is a caller-side post-step where the kind needs it (image
-    /// sniff + size/type limits for profile images, none for the quote import). Abstracted so
-    /// the commands stay unit-testable with a fake instead of a live HTTP call.
+    /// The one seam for downloading URL content over a single shared HttpClient, each response capped at a caller-supplied byte limit; abstracted so the commands stay unit-testable with a fake.
     /// </summary>
     internal interface IHttpContentDownloader
     {
@@ -18,9 +13,7 @@ namespace HambotV2.Commands
     }
 
     /// <summary>
-    /// Production downloader over one shared HttpClient — reusing one client avoids port
-    /// exhaustion per download. Non-success statuses and cap violations throw
-    /// <see cref="HttpRequestException"/>; a timeout throws <see cref="TaskCanceledException"/>.
+    /// Production downloader over one shared HttpClient — reusing one client avoids port exhaustion; non-success statuses and cap violations throw <see cref="HttpRequestException"/>.
     /// </summary>
     internal sealed class HttpContentDownloader : IHttpContentDownloader
     {
@@ -40,8 +33,7 @@ namespace HambotV2.Commands
             using HttpResponseMessage response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            // The declared length is checked up front; the stream read below enforces the cap
-            // even when the server does not declare one.
+            // The declared length is checked up front; the stream read below enforces the cap even when the server declares none.
             if (response.Content.Headers.ContentLength is { } declared && declared > maxBytes)
                 throw new HttpRequestException($"The response exceeds the {maxBytes}-byte download cap (declared {declared} bytes).");
 

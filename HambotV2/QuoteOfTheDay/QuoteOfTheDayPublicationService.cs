@@ -7,17 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HambotV2.QuoteOfTheDay
 {
     /// <summary>
-    /// The hosted quote-of-the-day publication loop: polls the configured guilds on a short
-    /// fixed cadence and, at each guild's schedule boundary, publishes one random quote — the
-    /// same random-fetch semantics as <c>!quote</c> — rendered through the guild's template into
-    /// its target channel. The schedule is fixed wall-clock state derived from the configuration,
-    /// never from the last post: boundaries are the anchor time plus whole multiples of the
-    /// interval, all in UTC, and the per-guild boundary memory lives in process
-    /// state only, so a restart re-baselines every guild and boundaries that passed while the
-    /// bot was down are skipped — one publication at the next boundary, never a catch-up burst.
-    /// A failed post consumes its boundary and leaves the schedule unchanged; maintenance mode
-    /// pauses the loop on the shared periodic-job host (§3.8) like reminder deliveries, and
-    /// boundaries that pass during it are skipped the same way.
+    /// Boundaries are fixed wall-clock state (anchor plus whole multiples of the interval, UTC), never derived from the last post; the per-guild boundary memory is in-process only, so a restart re-baselines and missed boundaries are skipped — never a catch-up burst — and a failed post consumes its boundary.
     /// </summary>
     internal sealed class QuoteOfTheDayPublicationService : BackgroundService
     {
@@ -30,10 +20,7 @@ namespace HambotV2.QuoteOfTheDay
         private readonly IMaintenanceMode? _maintenanceMode;
         private readonly ILogger<QuoteOfTheDayPublicationService> _logger;
 
-        /// <summary>
-        /// The boundary each guild last published (or baselined) under its current schedule: the
-        /// key to the skip semantics — a boundary publishes only when the loop observes it pass.
-        /// </summary>
+        /// <summary>The boundary each guild last published (or baselined) under its current schedule — a boundary publishes only when the loop observes it pass.</summary>
         private readonly Dictionary<ulong, GuildBoundary> _lastBoundary = new();
 
         public QuoteOfTheDayPublicationService(
@@ -52,12 +39,7 @@ namespace HambotV2.QuoteOfTheDay
 
         private sealed record GuildBoundary(QuoteOfTheDaySchedule Schedule, DateTimeOffset Boundary);
 
-        /// <summary>
-        /// The publication loop lives on the shared periodic-job host (§3.8) at the poll cadence.
-        /// Maintenance mode pauses the run; when it ends, the boundary memory is dropped so the
-        /// first pass re-baselines every guild — boundaries that passed during the restore are
-        /// skipped, never caught up. Exposed so tests drive the loop over FakeTimeProvider.
-        /// </summary>
+        /// <summary>On maintenance resume the boundary memory is dropped so the first pass re-baselines every guild — boundaries that passed during the restore are skipped, never caught up; exposed so tests drive the loop over FakeTimeProvider.</summary>
         internal PeriodicJobHost CreateJobHost() => new(
             "quote-of-the-day",
             () => PollInterval,
@@ -73,13 +55,7 @@ namespace HambotV2.QuoteOfTheDay
 
         protected override Task ExecuteAsync(CancellationToken stoppingToken) => CreateJobHost().RunAsync(stoppingToken);
 
-        /// <summary>
-        /// One publication pass at <paramref name="now"/>: baselines or publishes per configured
-        /// guild. A guild seen for the first time (startup, restart, or a configuration change)
-        /// baselines to the current boundary without publishing, so the first publication is at
-        /// the next boundary; a boundary already recorded has been consumed and publishes
-        /// nothing; a new boundary publishes once.
-        /// </summary>
+        /// <summary>A guild seen for the first time (startup, restart, or a configuration change) baselines to the current boundary without publishing, so the first publication is at the next boundary; a recorded boundary has been consumed and publishes nothing.</summary>
         internal async Task RunPassAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
         {
             using IServiceScope scope = _scopeFactory.CreateScope();
@@ -105,8 +81,7 @@ namespace HambotV2.QuoteOfTheDay
                     if (boundary <= remembered.Boundary)
                         continue;
 
-                    // The boundary is consumed before the attempt: a failed post skips it and
-                    // never shifts the schedule — the next publication is at the next boundary.
+                    // The boundary is consumed before the attempt: a failed post skips it and never shifts the schedule.
                     _lastBoundary[setting.GuildId] = new GuildBoundary(schedule, boundary);
                     await PublishAsync(database, setting, schedule, cancellationToken);
                 }
@@ -121,8 +96,7 @@ namespace HambotV2.QuoteOfTheDay
                 }
             }
 
-            // Guilds that turned the feature off leave the memory, so a later re-enable
-            // baselines fresh instead of resuming an old schedule's boundary.
+            // Guilds that turned the feature off leave the memory, so a later re-enable baselines fresh.
             var activeGuildIds = configuredGuilds.Select(setting => setting.GuildId).ToHashSet();
             foreach (ulong guildId in _lastBoundary.Keys.Where(guildId => !activeGuildIds.Contains(guildId)).ToList())
                 _lastBoundary.Remove(guildId);

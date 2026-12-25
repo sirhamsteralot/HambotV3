@@ -7,11 +7,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// The LLM persona: no args shows the effective persona for the current scope (in a guild
-    /// the server override plus the global chain, in DMs the global chain);
-    /// <c>global [<text...>|clear]</c> manages the persisted global runtime override (DM-usable);
-    /// <c>server [<text...>|clear]</c> manages this guild's persisted override (guild-only).
-    /// Admin tier.
+    /// No args shows the effective persona for the current scope (in a guild the server override plus the global chain, in DMs the global chain); <c>global</c> is DM-usable, <c>server</c> is guild-only.
     /// </summary>
     internal sealed class PersonaCommand : ICommand
     {
@@ -54,7 +50,6 @@ namespace HambotV2.Commands.LlmCommands
             }
         }
 
-        /// <summary>Bare <c>persona</c>: the effective persona for the current scope — in a guild the server override plus the global chain, in DMs the global chain.</summary>
         private static async Task SendPersonaOverviewAsync(IMessage message, ICommandContext context, LlmSettings settings)
         {
             if (context.GuildId is ulong guildId)
@@ -104,7 +99,6 @@ namespace HambotV2.Commands.LlmCommands
 
         private static async Task HandleServerPersonaAsync(IMessage message, ICommandContext context, CommandArguments arguments)
         {
-            // The server scope is per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("The 'persona server' scope manages per-server state and is only available in servers — use 'persona global' in DMs.");

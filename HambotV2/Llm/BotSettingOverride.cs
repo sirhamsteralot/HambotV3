@@ -3,8 +3,7 @@ using HambotV2.Connections;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// Persistence of the global runtime LLM overrides (the <c>BotSetting</c> key-value rows):
-    /// set/clear helpers shared by the <c>!persona global</c> and <c>!model</c> commands and their resolvers.
+    /// Set/clear helpers over the <c>BotSetting</c> rows, shared by the <c>!persona global</c> and <c>!model</c> commands and their resolvers.
     /// </summary>
     internal static class BotSettingOverride
     {

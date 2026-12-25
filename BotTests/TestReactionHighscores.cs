@@ -15,10 +15,7 @@ using System.Net;
 namespace BotTests
 {
     /// <summary>
-    /// The reaction-highscore feature (design §3.25, NFR-38): intake gating, live/peak scoring, the
-    /// new-highscore trigger (one announcement post per topscore message, edited in place on new peaks),
-    /// the peak-ranked boards, the admin commands, and the throttle with deferred coalesced edits — all
-    /// over InMemory + FakeTimeProvider + a fake gateway seam.
+    /// The reaction-highscore feature — intake gating, live/peak scoring, announcements, boards, admin commands, and the edit throttle — over InMemory + FakeTimeProvider + a fake gateway. See docs/software-design.md §3.25.
     /// </summary>
     [TestClass]
     public sealed class TestReactionHighscores
@@ -239,7 +236,7 @@ namespace BotTests
             h.Exclude(102);
             h.Fetchable(ChannelId, 102);
 
-            await h.Service.HandleReactionAsync(h.Add(reactorBot: true, reactor: 61));                 // bot reactor
+            await h.Service.HandleReactionAsync(h.Add(reactorBot: true, reactor: 61));
             await h.Service.HandleReactionAsync(h.Add(messageId: 102));                                 // excluded message
             await h.Service.ProcessReactionEventAsync(ChannelId, 999, Emoji, 60, added: true);          // unfetchable (DM/unknown)
 
@@ -310,7 +307,7 @@ namespace BotTests
 
             await h.Service.HandleReactionAsync(h.Add(reactor: 60));
             await h.Service.HandleReactionAsync(h.Add(reactor: 61));
-            await h.Service.HandleReactionAsync(h.Add(reactor: 60)); // same reactor again — no double count
+            await h.Service.HandleReactionAsync(h.Add(reactor: 60));
 
             Assert.AreEqual(2, h.Database.ReactionScores.Count());
             Assert.AreEqual(2, Peak(h));
@@ -324,16 +321,14 @@ namespace BotTests
             h.Group("😂", Emoji);
             h.SetChannels(announcementChannel: null, boardChannel: null);
 
-            // One user reacting with several emojis of the same group is a single vote:
-            // one row per actual reaction, but the live score counts distinct reactors over the group.
+            // One user reacting with several emojis of the same group is a single vote: one row per actual reaction, but the live score counts distinct reactors over the group.
             await h.Service.HandleReactionAsync(h.Add(emoji: "😂", reactor: 60));
-            await h.Service.HandleReactionAsync(h.Add(reactor: 60)); // canonical, same reactor
+            await h.Service.HandleReactionAsync(h.Add(reactor: 60));
 
             Assert.AreEqual(2, h.Database.ReactionScores.Count());
             Assert.AreEqual(1, Peak(h));
 
-            // Removing one of the group's emojis does not decrement while another remains:
-            // reactor 60 still votes via 🔥, so reactor 62's add raises the live score to 3.
+            // Removing one of the group's emojis does not decrement while another remains: reactor 60 still votes via 🔥, so reactor 62's add raises the live score to 3.
             await h.Service.HandleReactionAsync(h.Add(reactor: 61));
             Assert.AreEqual(2, Peak(h));
             await h.Service.HandleReactionAsync(h.Remove(emoji: "😂", reactor: 60));
@@ -515,13 +510,11 @@ namespace BotTests
             Assert.AreEqual(1, sent.Count);
             Assert.IsFalse(sent[0].Contains("/200"), "TopCount caps the board at 1.");
 
-            // Emoji filter.
             sent.Clear();
             await command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscores 😂", 60, 999, sent).Object,
                 DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999));
             StringAssert.Contains(sent[0], "😂");
 
-            // Untracked emoji argument → in-channel error.
             sent.Clear();
             await command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscores 👍", 60, 999, sent).Object,
                 DiscordTestDoubles.CreateContext(h.Database, guildOwnerId: 999));
@@ -534,7 +527,6 @@ namespace BotTests
                 DiscordTestDoubles.CreateContext(empty.Database, guildOwnerId: 999));
             StringAssert.Contains(sent[0], "No emojis are tracked");
 
-            // DM decline.
             sent.Clear();
             await command.ExecuteCommand(DiscordTestDoubles.CreateDirectMessage("!reactionhighscores", 60, sent).Object,
                 DiscordTestDoubles.CreateContext(empty.Database, guildId: null));
@@ -640,7 +632,6 @@ namespace BotTests
             Assert.AreEqual(1, board.Sends.Count);
             ulong originalPostId = h.Database.GuildSettings.Single().ReactionHighscoreBoardMessageId!.Value;
 
-            // Delete the post, then switch channels: a fresh post is created in the new channel.
             board.DeletedPosts.Add(originalPostId);
             await command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscoreboard <#13>", 60, 999, sent).Object, context);
 
@@ -700,7 +691,6 @@ namespace BotTests
             Run("!reactiontrack 😂");
             StringAssert.Contains(sent[0], "cap");
 
-            // DM decline.
             sent.Clear();
             await command.ExecuteCommand(DiscordTestDoubles.CreateDirectMessage("!reactiontrack 🔥", 60, sent).Object,
                 DiscordTestDoubles.CreateContext(h.Database, guildId: null));
@@ -730,7 +720,7 @@ namespace BotTests
             var alias = h.Database.TrackedReactionEmojiAliases.Single();
             Assert.AreEqual("<:kekw:123456789012345678>", alias.AliasKey);
             Assert.AreEqual(Emoji, alias.GroupKey);
-            Run("!reactiontrack 🔥 <:kekw:123456789012345678>");    // duplicate alias
+            Run("!reactiontrack 🔥 <:kekw:123456789012345678>");
             StringAssert.Contains(sent[0], "already grouped");
             Run("!reactiontrack 🔥 <:pepo:123456789012345679>");    // alias cap (same value as the group cap)
             StringAssert.Contains(sent[0], "cap");
@@ -797,7 +787,6 @@ namespace BotTests
             Assert.AreEqual(0, h.Database.TrackedReactionEmojis.Count());
             Assert.AreEqual(0, h.Database.TrackedReactionEmojiAliases.Count());
 
-            // DM decline.
             sent.Clear();
             await list.ExecuteCommand(DiscordTestDoubles.CreateDirectMessage("!reactiontracklist", 60, sent).Object,
                 DiscordTestDoubles.CreateContext(h.Database, guildId: null));
@@ -881,7 +870,7 @@ namespace BotTests
             await h.Service.HandleReactionAsync(h.Add(reactor: 61));
             Assert.AreEqual(2, Peak(h));
 
-            await h.Service.HandleReactionAsync(h.Remove(reactor: 61)); // Discord's list is now just [60]
+            await h.Service.HandleReactionAsync(h.Remove(reactor: 61));
 
             Assert.AreEqual(1, h.Database.ReactionScores.Count());
             Assert.AreEqual(2, Peak(h), "The removal lowers the live score, never the peak.");
@@ -990,8 +979,7 @@ namespace BotTests
             await command.ExecuteCommand(DiscordTestDoubles.CreateGuildMessage("!reactionhighscoreignore clear", 60, 999, sent).Object, context);
             Assert.AreEqual(0, h.Database.ExcludedReactionMessages.Count());
 
-            // Un-excluded: the next event reconciles against Discord's current count — 60, 61 (reacted while
-            // excluded) and 62 are all valid reactors now, so the peak catches up to the true total.
+            // Un-excluded: the next event reconciles against Discord's current count — 60, 61 (reacted while excluded) and 62 are all valid reactors now, so the peak catches up to the true total.
             await h.Service.HandleReactionAsync(h.Add(messageId: 100, reactor: 62));
             Assert.AreEqual(3, Peak(h, messageId: 100));
         }
@@ -1001,9 +989,9 @@ namespace BotTests
         {
             var h = new Harness();
             const ulong OtherGuild = 2;
-            h.Track(Emoji, GuildId); // only guild 1 tracks 🔥
+            h.Track(Emoji, GuildId);
             var announcement = h.Gateway.AddChannel(AnnouncementChannelId);
-            h.SetChannels(); // guild 1 channels
+            h.SetChannels();
             h.Gateway.UserNames[AuthorId] = "alice";
 
             // The same emoji in another guild is untracked there: no write, no post.
@@ -1012,7 +1000,6 @@ namespace BotTests
             Assert.AreEqual(0, h.Database.ReactionHighscores.Count(row => row.GuildId == OtherGuild));
             Assert.AreEqual(0, announcement.Sends.Count);
 
-            // Guild 1 scores and announces normally.
             await h.Service.HandleReactionAsync(h.Add(reactor: 60));
             Assert.AreEqual(1, Peak(h));
             Assert.AreEqual(1, announcement.Sends.Count);
@@ -1029,7 +1016,7 @@ namespace BotTests
             h.Exclude(MessageId, GuildId);
             await h.Service.HandleReactionAsync(h.Add(reactor: 61)); // excluded in guild 1
             Assert.AreEqual(1, Peak(h), "Exclusion in guild 1 still suppresses guild 1.");
-            await h.Service.HandleReactionAsync(h.Add(guildId: OtherGuild, messageId: 300, reactor: 60)); // same emoji, other guild
+            await h.Service.HandleReactionAsync(h.Add(guildId: OtherGuild, messageId: 300, reactor: 60));
             Assert.AreEqual(1, h.Database.ReactionHighscores.Single(row => row.GuildId == OtherGuild).PeakScore);
 
             // Guild 1's board shows neither the other guild's message nor its own excluded one.

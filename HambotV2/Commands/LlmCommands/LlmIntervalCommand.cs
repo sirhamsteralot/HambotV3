@@ -6,9 +6,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// Runtime interval override for one update job: no value shows the current interval,
-    /// a whole number of minutes (floor 1) sets it, <c>reset</c> restores the configured value.
-    /// In-memory — a restart restores the configured state. Bot-owner tier, DM-usable.
+    /// Runtime interval override for one update job: no value shows the current interval, a whole number of minutes (floor 1) sets it, <c>reset</c> restores the configured value; in-memory — a restart restores the configured state.
     /// </summary>
     internal sealed class LlmIntervalCommand : ICommand
     {

@@ -22,10 +22,7 @@ namespace BotTests
         private const ulong AuthorId = 200;
         private const ulong GuildOwnerId = 999;
 
-        /// <summary>
-        /// Runs a response-management command against an isolated in-memory database and records
-        /// the bot's replies. Guild messages belong to <see cref="GuildId"/> (or the given guild).
-        /// </summary>
+        /// <summary>Runs a command against an isolated in-memory database and records the bot's replies.</summary>
         private sealed class ResponseHarness
         {
             public DatabaseContext Database { get; } = DiscordTestDoubles.CreateDatabase();
@@ -53,10 +50,7 @@ namespace BotTests
             }
         }
 
-        /// <summary>/// A full CommandHandler pipeline over an isolated in-memory store: the real command
-        /// registry (with one built-in test command), the real permission and cooldown services,
-        /// and a fake clock, so dispatch order and gating are tested end to end.
-        ///</summary>
+        /// <summary>A full CommandHandler pipeline over an isolated in-memory store with a fake clock, so dispatch order and gating are tested end to end.</summary>
         private sealed class PipelineHarness
         {
             private readonly string _storeName = Guid.NewGuid().ToString();
@@ -74,7 +68,7 @@ namespace BotTests
                 guildSettings.SetupGet(service => service.GlobalCommandIdentifier).Returns("!");
                 GuildSettings = guildSettings;
 
-                // The one registered built-in doubles as the dispatch-order probe: a custom
+                // The one registered built-in doubles as the dispatch-order probe.
                 ExecutedBuiltIn = DiscordTestDoubles.CreateMockCommand("greet");
                 CommandService.RegisterCommand("greet", ExecutedBuiltIn.Object);
 
@@ -213,8 +207,7 @@ namespace BotTests
             var harness = Harness();
             var add = harness.CreateAddResponseCommand();
 
-            // The harness registry carries all real built-ins; a couple of representatives plus
-            // the response-management commands themselves must all be reserved.
+            // The harness registry carries all real built-ins; representatives plus the response commands must all be reserved.
             foreach (string builtIn in new[] { "quote", "help", "addresponse" })
             {
                 var replies = await harness.Execute(add, $"!addresponse {builtIn} hello");
@@ -275,11 +268,9 @@ namespace BotTests
             await harness.Execute(add, "!addresponse poke guild five", guildId: GuildId);
             await harness.Execute(add, "!addresponse poke guild six", guildId: OtherGuildId);
 
-            // The same name coexists in both guilds with independent content...
             Assert.AreEqual("guild five", harness.Database.CustomResponses.Single(r => r.GuildId == GuildId).Content);
             Assert.AreEqual("guild six", harness.Database.CustomResponses.Single(r => r.GuildId == OtherGuildId).Content);
 
-            // ...and removal in one guild leaves the other untouched.
             await harness.Execute(remove, "!removeresponse poke", guildId: GuildId);
             CollectionAssert.AreEqual(new List<string> { "Custom responses: poke" },
                 await harness.Execute(list, "!listresponses", guildId: OtherGuildId));
@@ -340,8 +331,7 @@ namespace BotTests
         {
             var pipeline = new PipelineHarness();
 
-            // A response stored under a built-in's name (e.g. created before a later release added
-            // the built-in) must never shadow that built-in: the registry is consulted first.
+            // A response stored under a built-in's name (e.g. predating the built-in) must never shadow it — the registry is consulted first.
             await pipeline.StoreResponse(GuildId, "greet", "shadow attempt");
 
             var replies = await pipeline.Handle("!greet");
@@ -359,7 +349,6 @@ namespace BotTests
 
             CollectionAssert.AreEqual(new List<string> { "go away" }, await pipeline.Handle("!poke"));
 
-            // A guild with no response under the name still gets the plain unavailable reply.
             CollectionAssert.AreEqual(new List<string> { "The requested command is unavailable" }, await pipeline.Handle("!undefined"));
         }
 
@@ -396,11 +385,9 @@ namespace BotTests
             var pipeline = new PipelineHarness();
             await pipeline.StoreResponse(GuildId, "poke", "go away");
 
-            // Default required tier 0: a user with no database entry may dispatch it.
             CollectionAssert.AreEqual(new List<string> { "go away" }, await pipeline.Handle("!poke"));
 
-            // The required tier is adjustable at runtime like a built-in's (stored as regular
-            // CommandMetaData under the response name).
+            // The required tier is runtime-adjustable like a built-in's, stored as CommandMetaData under the response name.
             var database = pipeline.CreateContext();
             database.Commands.Add(new DatabaseContext.CommandMetaData { GuildId = GuildId, CommandName = "poke", PermissionTier = PermissionTier.Admin });
             await database.SaveChangesAsync();
@@ -421,10 +408,8 @@ namespace BotTests
             Assert.AreEqual(1, throttled.Count);
             StringAssert.Contains(throttled[0], "too quickly", "A second invocation inside the window must be throttled");
 
-            // The throttle keys on the response name, so an unrelated token is unaffected...
             CollectionAssert.AreEqual(new List<string> { "The requested command is unavailable" }, await pipeline.Handle("!undefined"));
 
-            // ...and the response dispatches again once the window expires.
             pipeline.Time.Advance(TimeSpan.FromSeconds(3));
             CollectionAssert.AreEqual(new List<string> { "go away" }, await pipeline.Handle("!poke"));
         }

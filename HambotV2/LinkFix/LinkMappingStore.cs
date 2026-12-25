@@ -12,7 +12,6 @@ namespace HambotV2.LinkFix
         /// <summary>An override was removed (the shipped default, if any, applies again).</summary>
         Cleared,
 
-        /// <summary>There was no override to remove.</summary>
         NothingToClear,
 
         /// <summary>The origin is a mirror host of the effective mapping, so it may never be an origin.</summary>
@@ -24,17 +23,10 @@ namespace HambotV2.LinkFix
         /// <summary>The table is at <c>LinkFix:MaxMappings</c> and the origin is new.</summary>
         CapReached,
 
-        /// <summary>An argument is not a bare hostname.</summary>
         InvalidHostname
     }
 
-    /// <summary>
-    /// The runtime layer of the origin→mirror mapping: the <c>LinkFixMapping</c> rows the bot
-    /// owner writes with <c>!linkfixmap</c>, layered over the shipped defaults. This singleton is
-    /// the only reader and the only writer of those rows; it holds one immutable snapshot, built
-    /// on first use and replaced after every write, so a change applies from the next message
-    /// with no restart and no cache to invalidate.
-    /// </summary>
+    /// <summary>The runtime layer of the origin→mirror mapping: the <c>LinkFixMapping</c> rows written with <c>!linkfixmap</c> layered over the shipped defaults; a singleton holding one immutable snapshot rebuilt after every write, so a change applies from the next message.</summary>
     internal interface ILinkMappingStore
     {
         /// <summary>The effective mapping (shipped defaults plus the current overrides).</summary>
@@ -84,8 +76,7 @@ namespace HambotV2.LinkFix
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // The failure is not cached, so the next message retries; until then the
-                    // shipped defaults keep the feature working.
+                    // The failure is not cached, so the next message retries; until then the shipped defaults keep the feature working.
                     _logger.LogError(ex, "Link mapping overrides could not be read; the shipped defaults apply until the next attempt.");
                     return LinkMapping.Shipped;
                 }

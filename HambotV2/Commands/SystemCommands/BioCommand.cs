@@ -4,12 +4,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>
-    /// Manages the bot's profile "About Me": no args report it, `<text...>` applies it
-    /// (≤ 190 chars, line breaks preserved verbatim — the bio is per-guild state, so it applies in
-    /// every member guild), `clear` removes it. Tier 4, DM-usable; runtime changes are not
-    /// persisted, and an absent startup configuration never wipes a hand-set bio.
-    /// </summary>
+    /// <summary>Shows, sets, or clears the bot's profile "About Me" (≤ 190 chars, line breaks verbatim; per-guild profile state, so it applies in every member guild). Tier 4, DM-usable; runtime changes are not persisted.</summary>
     internal sealed class BioCommand : ICommand
     {
         private readonly IPresenceService? _presenceService;
@@ -25,10 +20,7 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.BotProfile;
 
-        /// <summary>
-        /// Slash surface: the bio text stays free-form so <c>clear</c> and multi-line
-        /// text parse exactly as on the text surface.
-        /// </summary>
+        /// <summary>Slash surface: free-form text so <c>clear</c> and multi-line bios parse as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Omit to show, the new bio text, or clear");
 

@@ -6,16 +6,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.QuoteCommands
 {
-    /// <summary>
-    /// Manages the guild's quote-of-the-day publication at runtime: no arguments report the
-    /// configuration (or that the feature is off); <c>channel</c> sets or clears the target
-    /// channel — setting it activates the feature on the default schedule (daily at 00:00 UTC);
-    /// <c>template</c> the message wording; and <c>&lt;due time&gt; &lt;interval&gt;</c> the
-    /// schedule itself — e.g. <c>quoteoftheday 5h 1d</c> publishes the first quote in 5 hours
-    /// and then every day at that UTC time. Schedule changes re-anchor to the new due time;
-    /// channel and template changes leave the schedule untouched. Admin tier by default,
-    /// server-scoped.
-    /// </summary>
+    /// <summary>Manages the guild's quote-of-the-day publication at runtime: no arguments report the configuration (or that the feature is off); <c>channel</c> sets or clears the target channel — setting it activates the feature on the default schedule (daily at 00:00 UTC); <c>template</c> the message wording; and <c>&lt;due time&gt; &lt;interval&gt;</c> the schedule itself. Schedule changes re-anchor to the new due time; channel and template changes leave the schedule untouched.</summary>
     internal sealed class QuoteOfTheDayCommand : ICommand
     {
         private readonly QuoteOfTheDaySettings _settings;
@@ -31,10 +22,7 @@ namespace HambotV2.Commands.QuoteCommands
         public int DefaultPermissionTier => PermissionTier.Admin;
         public CommandCategory Category => CommandCategory.Quotes;
 
-        /// <summary>
-        /// Slash surface: a typed channel option for the common set operation, plus the free-form
-        /// line for everything else, mapping to the same text-surface tokens.
-        /// </summary>
+        /// <summary>Slash surface: a typed channel option for the common set operation, plus the free-form line for everything else, mapping to the same text-surface tokens.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand => new(
         [
             new ApplicationCommandOption("channel", "The channel to publish the quote of the day into", ApplicationCommandOptionKind.Channel, Required: false),
@@ -43,7 +31,6 @@ namespace HambotV2.Commands.QuoteCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // The publication is per-guild state; the DM scope has no guild to configure.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server state and is only available in servers");

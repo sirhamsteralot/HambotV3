@@ -3,11 +3,7 @@ using HambotV2.Scheduling;
 namespace HambotV2.Reminders
 {
     /// <summary>
-    /// A pending reminder loaded for delivery by the generic scheduled-message engine: the
-    /// composite key (owner, number) identifies the stored row when the delivery outcome is
-    /// recorded, the owner is the DM recipient, and the message text is delivered verbatim.
-    /// A non-null <see cref="RecurrenceInterval"/> marks a recurring row: the source
-    /// re-schedules it after delivery instead of deleting it.
+    /// A pending reminder for the scheduled-message engine: (owner, number) identifies the stored row, the owner is the DM recipient, the text is delivered verbatim; a non-null <see cref="RecurrenceInterval"/> re-schedules after delivery instead of deleting.
     /// </summary>
     internal sealed record ScheduledReminderMessage(
         ulong OwnerDiscordId,

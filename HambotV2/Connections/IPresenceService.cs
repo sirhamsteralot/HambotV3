@@ -2,7 +2,6 @@ using Discord;
 
 namespace HambotV2.Connections
 {
-    /// <summary>The bot's activity: one of the four supported types plus its status text.</summary>
     internal sealed record PresenceActivity(ActivityType Type, string Text);
 
     /// <summary>The limits of the identity surfaces, shared by startup validation, the commands, and tests.</summary>
@@ -51,11 +50,7 @@ namespace HambotV2.Connections
     }
 
     /// <summary>
-    /// The single path for every change to the bot's Discord identity: startup
-    /// configuration, the profile commands, and later the LLM job and MCP tools all converge
-    /// here. Applies are single-flight with last-write-wins; requests before the gateway is
-    /// ready are deferred to its Ready event; a failed apply is logged and returned as false,
-    /// never thrown.
+    /// The single path for every identity change; applies are single-flight (last write wins), deferred until the gateway is ready, and never throw. See docs/software-design.md §3.10.
     /// </summary>
     internal interface IPresenceService
     {

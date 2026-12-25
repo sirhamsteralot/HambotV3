@@ -12,7 +12,7 @@ namespace BotTests
     [TestClass]
     public sealed class TestPresence
     {
-        private const string LongBio = "The bot maintains a profile. "; // 33 chars; repeated below to hit the boundary.
+        private const string LongBio = "The bot maintains a profile. ";
 
         private static string Repeat(string text, int targetLength)
         {
@@ -354,7 +354,6 @@ namespace BotTests
             await runtime.ApplyActivityAsync(ActivityType.Playing, "runtime change");
             Assert.AreEqual("runtime change", runtime.CurrentActivity!.Text);
 
-            // A restart: a fresh service on a fresh gateway with the same startup configuration.
             var restartedGateway = new FakePresenceGateway { GuildIds = [1] };
             var restarted = CreateService(restartedGateway, startup);
             await restartedGateway.SimulateReadyAsync();

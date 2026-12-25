@@ -9,27 +9,19 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HambotV2.Mcp
 {
     /// <summary>
-    /// The MCP tool implementations: thin wrappers over the existing components —
-    /// the shared client's status, guild, and member caches, the presence service, the REST
-    /// message surface, and the virtual invocation seam — so nothing re-implements command or
-    /// data logic. Every call logs one structured event with the tool name and outcome, without
-    /// message content; failures are contained and returned as error results.
+    /// Thin wrappers over the existing components, so nothing re-implements command or data logic; every call logs one structured event with the tool name and outcome, without message content.
     /// </summary>
     internal sealed class McpTools : IMcpTools
     {
-        /// <summary>The cap of <c>get_recent_messages</c>.</summary>
         internal const int MaxRecentMessages = 50;
 
         /// <summary>The cap of <c>send_message</c>, Discord's own plain-text limit.</summary>
         internal const int MaxSendMessageLength = 2000;
 
-        /// <summary>The cap of <c>get_user_quotes</c>.</summary>
         internal const int MaxUserQuotes = 50;
 
-        /// <summary>The cap of <c>get_user_messages</c>.</summary>
         internal const int MaxUserMessages = 50;
 
-        /// <summary>The cap of <c>search_users</c>.</summary>
         internal const int MaxUserSearchResults = 25;
 
         /// <summary>How many custom-response names <c>get_user_profile</c> lists before the "+N more" count.</summary>
@@ -113,8 +105,7 @@ namespace HambotV2.Mcp
         {
             return Invoke("list_commands", () =>
             {
-                // Same lazy registration as the pipeline's lookup, so the list is complete
-                // even before any message has triggered it.
+                // Same lazy registration as the pipeline's lookup, so the list is complete even before any message has triggered it.
                 if (!_commands.CommandsRegistered)
                     _commands.RegisterCommands();
 
@@ -214,8 +205,7 @@ namespace HambotV2.Mcp
                 if (string.IsNullOrWhiteSpace(commandLine))
                     return McpToolResult.Error("The command line is missing.");
 
-                // A guild-scoped origin channel carries the guild's data into the pipeline
-                // (identifier, tiers, cooldown keys); replies are captured by the seam.
+                // A guild-scoped origin channel carries the guild's data into the pipeline (identifier, tiers, cooldown keys); replies are captured by the seam.
                 IMessageChannel? channel = _discord.GetGuildTextChannel(guildId);
                 if (channel is null)
                     return McpToolResult.Error($"The bot has no accessible text channel in guild {guildId} (unknown guild?).");
@@ -224,8 +214,7 @@ namespace HambotV2.Mcp
                 if (botUser is null)
                     return McpToolResult.Error("The bot's Discord user is not available yet — the gateway is still connecting.");
 
-                // The invocation acts as the operator's agent: the bot's own user raised to
-                // tier, with cooldowns and audit keyed on that same user.
+                // The invocation acts as the operator's agent: the bot's own user raised to tier, with cooldowns and audit keyed on that same user.
                 var invocation = new VirtualCommandInvocation(
                     botUser, channel, commandLine.Trim(), _timeProvider.GetUtcNow(), OperatorAgentUserId: botUser.Id);
 
@@ -254,9 +243,7 @@ namespace HambotV2.Mcp
                 if (users is null)
                     return McpToolResult.Error(UnknownGuild(guildId));
 
-                // Discord's relevance order does not guarantee the closest name first, so the
-                // candidates are ranked locally by distance to the closest of the member's
-                // names — closest first, ties broken alphabetically by username.
+                // Discord's relevance order does not guarantee the closest name first, so candidates are ranked locally by name distance — closest first, ties broken alphabetically by username.
                 string lowercasedQuery = trimmed.ToLowerInvariant();
                 List<DiscordUserSummary> ranked = users
                     .Select(user => (User: user, Distance: NameDistance(lowercasedQuery, user)))
@@ -392,8 +379,7 @@ namespace HambotV2.Mcp
 
                 int capped = CapLimit(limit, MaxUserMessages);
 
-                // One page per readable channel; a channel that fails to load is skipped,
-                // so a partial result beats a failed call.
+                // One page per readable channel; a channel that fails to load is skipped, so a partial result beats a failed call.
                 var matches = new List<(DiscordChannelMessage Message, ulong ChannelId)>();
                 foreach (ulong channelId in channelIds)
                 {
@@ -433,7 +419,6 @@ namespace HambotV2.Mcp
             return $"[{message.Timestamp:yyyy-MM-dd HH:mm} UTC] {message.AuthorName} ({message.AuthorId}): {message.Content}";
         }
 
-        /// <summary>The guild access every lookup reports when the guild is not in the bot's cache.</summary>
         private static string UnknownGuild(ulong guildId) => $"The bot has no accessible guild with id {guildId}.";
 
         private static int CapLimit(int limit, int cap) => limit <= 0 ? cap : Math.Min(limit, cap);

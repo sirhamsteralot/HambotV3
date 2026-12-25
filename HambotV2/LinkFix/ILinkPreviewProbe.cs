@@ -24,10 +24,7 @@ namespace HambotV2.LinkFix
         Task<PreviewVerdict> ReadVerdictAsync(string url);
     }
 
-    /// <summary>
-    /// Production probe over one shared <see cref="HttpClient"/>: the mirrors serve unfurl metadata only to
-    /// Discord's crawler, so the request carries a Discordbot-compatible user agent.
-    /// </summary>
+    /// <summary>The mirrors serve unfurl metadata only to Discord's crawler, so the request carries a Discordbot-compatible user agent.</summary>
     internal sealed class HttpLinkPreviewProbe : ILinkPreviewProbe
     {
         /// <summary>The read cap: a preview page is a few kilobytes, so a longer one is not a preview page.</summary>

@@ -1,11 +1,6 @@
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// Tier overrides: Discord ids whose permission tier is implicit instead of stored in the
-    /// database. The guild owner acts at owner tier in their guild;
-    /// the configured bot owner acts at bot owner tier in every guild. Bundled into one value so
-    /// permission checks don't grow an id parameter per override source.
-    /// </summary>
+    /// <summary>Discord ids whose tier is implicit rather than stored: the guild owner acts at owner tier in their guild, the configured bot owner at bot-owner tier in every guild. Bundled so permission checks don't grow an id parameter per override source.</summary>
     internal sealed record TierOverrides
     {
         public static TierOverrides None { get; } = new();
@@ -22,7 +17,6 @@ namespace HambotV2.Commands
         /// <summary>The tier the operator agent acts at — the guild's per-guild setting, or the lowest tier (everyone) when null.</summary>
         public int? OperatorAgentTier { get; init; }
 
-        /// <summary>The user's effective tier: the stored database tier, raised to owner for the guild owner, to bot owner for the configured bot owner, and to the operator agent's per-guild tier for the agent.</summary>
         public int EffectiveTierOf(ulong userDiscordId, int storedTier)
         {
             if (userDiscordId == OperatorAgentId)
@@ -37,10 +31,6 @@ namespace HambotV2.Commands
             return storedTier;
         }
 
-        /// <summary>
-        /// A short label for users whose effective tier comes from these overrides rather than the
-        /// database ("bot owner" / "guild owner"); null when the stored tier applies unchanged.
-        /// </summary>
         public string? DescribeOverride(ulong userDiscordId, int storedTier)
         {
             if (userDiscordId == OperatorAgentId)

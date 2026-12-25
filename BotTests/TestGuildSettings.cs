@@ -18,10 +18,9 @@ namespace BotTests
     {
         private const ulong GuildId = 5;
 
-        /// <summary>/// A real GuildSettingsService over an isolated in-memory store. Each scope gets its own
-        /// context over the same store (like the transient contexts in production), so disposing a
-        /// scope never disposes the test-owned context.
-        ///</summary>
+        /// <summary>
+        /// A real GuildSettingsService over an isolated in-memory store; each scope gets its own context over the same store (like the transient contexts in production), so disposing a scope never disposes the test-owned context.
+        /// </summary>
         private sealed class SettingsHarness
         {
             public DatabaseContext Database { get; }
@@ -299,8 +298,7 @@ namespace BotTests
         [TestMethod]
         public async Task Settings_CooldownBotOwner_CanConfigureAnyTier()
         {
-            // The bot owner (tier 4) is never bound by a guild's settings, so they may configure
-            // every tier — including the owner tier that no guild-level admin can reach.
+            // The bot owner (tier 4) is never bound by a guild's settings, so they may configure every tier — including the owner tier that no guild-level admin can reach.
             var harness = new SettingsHarness();
 
             var replies = await ExecuteSettings(harness, "!settings cooldown 3 5", botOwnerId: 200);
@@ -334,8 +332,7 @@ namespace BotTests
         [TestMethod]
         public async Task GuildSettingStore_GetOrAdd_Returns_The_Tracked_Row_When_Called_Twice_Before_Saving()
         {
-            // The one upsert path looks the row up by key, so a second call in the same context
-            // sees the tracked-but-unsaved row instead of adding a duplicate.
+            // The one upsert path looks the row up by key, so a second call in the same context sees the tracked-but-unsaved row instead of adding a duplicate.
             var database = DiscordTestDoubles.CreateDatabase();
 
             var first = await GuildSettingStore.GetOrAddAsync(database, GuildId);

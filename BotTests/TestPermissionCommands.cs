@@ -196,8 +196,7 @@ namespace BotTests
         [TestMethod]
         public async Task UserPermission_Set_On_FreshGuild_RandomUser_Cannot_Grant_Any_Tier()
         {
-            // Without bootstrap, a tier-0 user has nobody below themselves and no
-            // assignable tier — even tier 0 is rejected by the escalation guard.
+            // Without bootstrap, a tier-0 user has nobody below themselves and no assignable tier — even tier 0 is rejected by the escalation guard.
             var database = DiscordTestDoubles.CreateDatabase();
 
             var replies = await ExecuteUserPermission(database, "!userpermission 500 0", authorId: RandomUser);
@@ -371,8 +370,7 @@ namespace BotTests
         [TestMethod]
         public async Task CommandPermission_Set_Command_At_Or_Above_Own_Tier_Rejected()
         {
-            // The permission-management commands default to admin tier; an admin must not be able
-            // to move them (that would hand the permission system to a lower tier).
+            // The permission-management commands default to admin tier; an admin must not be able to move them (that would hand the permission system to a lower tier).
             var database = CreateUserDatabase((AdminUser, PermissionTier.Admin));
             database.Commands.Add(new DatabaseContext.CommandMetaData { GuildId = DiscordTestDoubles.DefaultGuildId, CommandName = "userpermission", PermissionTier = PermissionTier.Admin });
             database.SaveChanges();
@@ -399,8 +397,7 @@ namespace BotTests
         [TestMethod]
         public async Task CommandPermission_Set_By_BotOwner_Can_Raise_Command_To_Owner_Tier()
         {
-            // The bot owner acts at the globally highest tier in every guild, so they can gate a
-            // command at owner tier in the invoking guild (tiers are per guild).
+            // The bot owner acts at the globally highest tier in every guild, so they can gate a command at owner tier in the invoking guild (tiers are per guild).
             var database = DiscordTestDoubles.CreateDatabase();
 
             var replies = await ExecuteCommandPermission(database, "!commandpermission hello 3", authorId: BotOwner, botOwnerId: BotOwner);

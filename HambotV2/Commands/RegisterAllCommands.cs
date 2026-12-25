@@ -18,13 +18,7 @@ using HambotV2.Watchdog;
 
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// The head of the command registration chain; new command groups plug in here. The optional
-    /// dependencies (backup & stability, presence & profile identity) flow through from DI; they
-    /// stay optional so the registry — and with it the registration contract tests — can be built
-    /// without them (the affected commands then report "not configured" at execution time, which
-    /// never happens in a DI-composed host).
-    /// </summary>
+    /// <summary>The head of the command registration chain; new command groups plug in here; the optional dependencies flow through from DI and stay optional so the registry — and with it the registration contract tests — can be built without them (the affected commands then report "not configured" at execution time, which never happens in a DI-composed host).</summary>
     internal static class RegisterAllCommands
     {
         public static void RegisterCommands(

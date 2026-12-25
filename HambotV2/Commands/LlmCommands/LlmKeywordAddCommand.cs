@@ -5,12 +5,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>
-    /// Adds a whole list of LLM participation keywords at once: a comma-separated list, each entry
-    /// trimmed, lowercased, and at most 100 characters; multi-word keywords are allowed, a keyword
-    /// cannot contain a comma. Already-configured entries are reported, not re-added. Changes apply
-    /// from the next message, no restart. Admin tier, guild-only.
-    /// </summary>
+    /// <summary>Adds a comma-separated list of participation keywords at once (trimmed, lowercased, at most 100 characters, multi-word allowed, no commas); already-configured entries are reported, not re-added. Admin tier, guild-only.</summary>
     internal sealed class LlmKeywordAddCommand : ICommand
     {
         public string Name => "llmkeywordadd";
@@ -19,13 +14,11 @@ namespace HambotV2.Commands.LlmCommands
         public int DefaultPermissionTier => PermissionTier.Admin;
         public CommandCategory Category => CommandCategory.Llm;
 
-        /// <summary>Slash surface: the arguments stay free-form, parsing as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Comma-separated keywords, e.g. 'hamster, big wheel, rat'; multi-word keywords are allowed");
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // The keyword list is per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("The 'llmkeywordadd' command is per-server and only available in servers.");

@@ -15,7 +15,6 @@ namespace HambotV2.Llm
     /// <summary>Surface names/tokens and their per-surface configuration keys, shared by the model resolution, the gate, and the commands.</summary>
     internal static class LlmSurfaces
     {
-        /// <summary>All surfaces that make model calls.</summary>
         public static readonly IReadOnlyList<LlmSurface> All = new[] { LlmSurface.Chat, LlmSurface.Presence, LlmSurface.Bio };
 
         /// <summary>The lowercase surface token used in commands and as the usage-accounting feature name ("chat", "presence", "bio").</summary>
@@ -30,8 +29,7 @@ namespace HambotV2.Llm
         };
     }
 
-    /// <summary>The inputs of one prompt; <see cref="UntrustedChatContext"/> is the only field allowed to carry untrusted content.
-    /// The previous presence/bio is deliberately not an input (FR-169): feeding it makes the model reproduce it, so the surface never changes.</summary>
+    /// <summary><see cref="UntrustedChatContext"/> is the only field allowed to carry untrusted content; the previous presence/bio is deliberately not an input — feeding it makes the model reproduce it, so the surface never changes.</summary>
     internal sealed record LlmPromptInput(
         string Persona,
         string BotName,
@@ -41,11 +39,7 @@ namespace HambotV2.Llm
         LlmSurface Surface);
 
     /// <summary>
-    /// Composable prompt assembly: persona + bot identity + UTC time, plus an
-    /// optional chat-context block. The trust rules live here, not in the features: untrusted
-    /// content (channel chat) is embedded only as a data-marked user message — never in the
-    /// system prompt, never stored or logged — and the output rule forbids quoting it or naming
-    /// users and channels. Secrets are never prompt input.
+    /// The trust rules live here, not in the features: untrusted content (channel chat) is embedded only as a data-marked user message — never in the system prompt, never stored or logged — and the output rule forbids quoting it or naming users and channels; secrets are never prompt input.
     /// </summary>
     internal sealed class LlmPromptBuilder
     {
@@ -66,7 +60,6 @@ namespace HambotV2.Llm
 
             if (input.Surface == LlmSurface.Chat)
             {
-                // The fixed participation instruction block: join the conversation as the bot.
                 system.AppendLine("You are participating in a Discord server conversation. Reply in chat as yourself: one message in your own voice, relevant to what was just said.");
             }
 

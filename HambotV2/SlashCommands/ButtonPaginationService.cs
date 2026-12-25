@@ -6,13 +6,7 @@ using HambotV2.Commands.SystemCommands;
 
 namespace HambotV2.SlashCommands
 {
-    /// <summary>
-    /// Gateway glue for the interactive pagination: subscribes the shared client's button events
-    /// and hands each click to its feature's pagination core — help pages run back through the
-    /// virtual-invocation seam (invoker-owned paging), quote search pages render from the stored
-    /// backlog snapshot. Attached unconditionally: the buttons ride on text-surface messages too,
-    /// regardless of <c>SlashCommands:Enabled</c>.
-    /// </summary>
+    /// <summary>Gateway glue for the interactive pagination: subscribes the shared client's button events and hands each click to its feature's pagination core; attached unconditionally because the buttons ride on text-surface messages too, regardless of <c>SlashCommands:Enabled</c>.</summary>
     internal sealed class ButtonPaginationService
     {
         private readonly DiscordSocketClient _client;
@@ -28,7 +22,6 @@ namespace HambotV2.SlashCommands
             _logger = logger;
         }
 
-        /// <summary>Subscribes the pagination button handler to the shared gateway client.</summary>
         public void Attach()
         {
             _client.ButtonExecuted += OnButtonExecutedAsync;
@@ -62,7 +55,6 @@ namespace HambotV2.SlashCommands
             }
         }
 
-        /// <summary>Adapts one gateway button click to the gateway-free pagination core.</summary>
         private sealed class SocketPaginationButton : IPaginationButton
         {
             private readonly SocketMessageComponent _component;

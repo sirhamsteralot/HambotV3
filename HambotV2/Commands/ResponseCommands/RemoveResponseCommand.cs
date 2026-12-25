@@ -3,10 +3,7 @@ using HambotV2.Connections;
 
 namespace HambotV2.Commands.ResponseCommands
 {
-    /// <summary>
-    /// Removes a custom response of the invoking guild by name; moderator by default,
-    /// declining in direct messages. An unknown name produces an in-channel error.
-    /// </summary>
+    /// <summary>Removes a custom response of the invoking guild by name; moderator by default, declining in direct messages; an unknown name produces an in-channel error.</summary>
     internal class RemoveResponseCommand : ICommand
     {
         public string Name => "removeresponse";
@@ -17,7 +14,6 @@ namespace HambotV2.Commands.ResponseCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Responses are per-guild state; the DM scope has no guild to remove from.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server state and is only available in servers");

@@ -5,16 +5,8 @@ using HambotV2.Connections;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The opt-in LLM loop: on each job's interval tick it builds the prompt (persona resolved per the
-    /// chain in <see cref="LlmPersona"/>, chat context from every guild that opted in via
-    /// <c>!llmcontext on</c>), calls the model through
-    /// the gate, validates the output per surface, and applies it via the presence service. Presence
-    /// and bio run on their own cadences (<c>Llm:PresenceUpdates:IntervalMinutes</c> /
-    /// <c>Llm:BioUpdates:IntervalMinutes</c>); <see cref="UpdateAsync"/> triggers a surface manually
-    /// regardless of the job flags. Any client error or invalid output keeps the current state, is
-    /// logged, and retries next tick; nothing ever crashes the bot. Without an API key (or with a
-    /// zero budget) the service stays inactive, but while active with no job enabled it stays alive
-    /// so manual updates still work.
+    /// The opt-in LLM loop driving presence/bio updates on their own cadences; <see cref="UpdateAsync"/> triggers a surface manually regardless of the job flags.
+    /// Inactive without an API key or with a zero budget, but stays alive for manual updates while active; any error or invalid output keeps the current state and retries next tick.
     /// </summary>
     internal sealed class PresenceUpdateService : BackgroundService, ILlmUpdateService
     {
@@ -96,7 +88,6 @@ namespace HambotV2.Llm
             {
                 try
                 {
-                    // Automatic runs are global: they include chat from every opted-in guild.
                     await RunAutomaticAsync(surface, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -120,7 +111,6 @@ namespace HambotV2.Llm
             }
         }
 
-        /// <summary>One update pass over the enabled surfaces; exposed so tests drive the cadence directly.</summary>
         internal async Task RunTickAsync(CancellationToken cancellationToken = default)
         {
             if (_settings.PresenceUpdatesEnabled)
@@ -131,16 +121,14 @@ namespace HambotV2.Llm
 
         public async Task<LlmUpdateOutcome> UpdateAsync(LlmSurface surface, ulong? guildId = null, CancellationToken cancellationToken = default)
         {
-            // Manual trigger: a guild run reads that guild's chat when opted in; a DM run (no
-            // guild) reads no chat.
+            // A guild run reads that guild's chat when opted in; a DM run reads none.
             return await RunSerializedAsync(surface, guildId, automatic: false, cancellationToken);
         }
 
-        /// <summary>The scheduled-job entry point: a global run reading chat from every opted-in guild.</summary>
         private Task<LlmUpdateOutcome> RunAutomaticAsync(LlmSurface surface, CancellationToken cancellationToken) =>
             RunSerializedAsync(surface, guildId: null, automatic: true, cancellationToken);
 
-        /// <summary>Serializes scheduled ticks and manual updates so they never overlap; an unexpected failure is reported as Failed and never crashes the caller.</summary>
+        /// <summary>An unexpected failure is reported as Failed and never crashes the caller.</summary>
         private async Task<LlmUpdateOutcome> RunSerializedAsync(LlmSurface surface, ulong? guildId, bool automatic, CancellationToken cancellationToken)
         {
             await _runLock.WaitAsync(cancellationToken);
@@ -165,9 +153,7 @@ namespace HambotV2.Llm
                 return LlmUpdateOutcome.Inactive;
 
             var (persona, chatGuilds) = ResolveRunScope(guildId, automatic);
-            // Chat context is per-guild opt-in: a guild-triggered run reads only that guild (when
-            // opted in), an automatic run reads every opted-in guild, a DM run reads none; each
-            // entry's value is the guild's channel allowlist (empty = all readable channels).
+            // Chat context is per-guild opt-in: a guild run reads only that guild, an automatic run every opted-in guild, a DM run none; an empty allowlist means all readable channels.
             string? chat = chatGuilds.Count > 0 && _chatContext is not null
                 ? await _chatContext.CollectAsync(chatGuilds, _settings.ChatContextMaxMessages, _settings.ChatContextMaxCharacters, cancellationToken)
                 : null;
@@ -201,10 +187,6 @@ namespace HambotV2.Llm
             return LlmUpdateOutcome.Applied;
         }
 
-        /// <summary>Resolves the global persona and which guilds' chat this run may read, with each
-        /// guild's channel allowlist: the invoking guild alone (when opted in) for a guild-triggered
-        /// manual run, every opted-in guild for an automatic run, none for a DM-triggered manual run.
-        /// An empty allowlist value means all of the guild's readable channels.</summary>
         private (string Persona, IReadOnlyDictionary<ulong, IReadOnlyCollection<ulong>> ChatGuilds) ResolveRunScope(ulong? guildId, bool automatic)
         {
             using IServiceScope scope = _scopeFactory.CreateScope();

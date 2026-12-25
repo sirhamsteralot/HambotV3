@@ -955,6 +955,7 @@ Auto-fixable: CRITICAL NuGet findings with a `FixedVersion` in the installed maj
 - C# with nullable reference types and implicit usings; bot-internal types are `internal` (tests rely on `InternalsVisibleTo`, which also grants Moq's proxy assembly).
 - Command names must be lowercase.
 - DI lifetimes: `CommandService` singleton; `CommandHandler`, `PermissionsService`, `DatabaseContext` transient — the handler is resolved per message and disposed after use.
+- Comments: only non-obvious constraints/whys — a comment the code already says is deleted. Explanations are at most one sentence; longer behavior contracts live in this document and are referenced from code as `See docs/software-design.md §x.y` — at most a design section, never a requirements item: FR-xx/NFR-xx never appear in code, tests, scripts, pipelines, or comments (traceability lives in `docs/software-requirements.md`). XML docs are one or two lines.
 
 ## 8. Known Design Considerations / Current Limitations
 

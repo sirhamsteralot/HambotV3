@@ -3,10 +3,7 @@ using HambotV2.Connections;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The one layered-resolution pattern behind every <c>BotSetting</c>-backed override:
-    /// the runtime override (the <c>BotSetting</c> row set by a command) → the configuration
-    /// value → the shipped default, reporting which layer supplied the value. Blank
-    /// override/configuration values fall through to the next layer.
+    /// The layered resolution behind every <c>BotSetting</c>-backed override: runtime override → configuration value → shipped default, reporting the supplying layer; blank values fall through to the next layer.
     /// </summary>
     internal static class LayeredBotSettingResolver
     {

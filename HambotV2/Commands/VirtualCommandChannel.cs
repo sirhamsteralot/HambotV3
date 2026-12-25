@@ -4,11 +4,7 @@ using Discord.Rest;
 namespace HambotV2.Commands
 {
     /// <summary>
-    /// The capturing reply channel of a virtual command invocation: it wraps the origin
-    /// channel the interaction arrived on (so the pipeline's guild scope and audit data
-    /// stay real) and records every reply instead of posting it — the interaction handler
-    /// re-posts the captured replies as the interaction's response, ephemerally
-    /// (visible only to the invoker).
+    /// Wraps the origin channel (so the pipeline's guild scope and audit data stay real) and records every reply instead of posting it — the interaction handler re-posts the captured replies as the interaction's response, ephemerally (visible only to the invoker).
     /// </summary>
     internal class VirtualCommandChannel : IMessageChannel
     {
@@ -88,10 +84,7 @@ namespace HambotV2.Commands
     }
 
     /// <summary>
-    /// The guild variant of <see cref="VirtualCommandChannel"/>: the origin channel's guild data
-    /// (id and owning guild) flows through, so the pipeline resolves the guild scope, the
-    /// guild-owner tier override, and the guild's command identifier exactly as for a real
-    /// guild message.
+    /// The origin channel's guild data flows through, so the pipeline resolves the guild scope, the guild-owner tier override, and the guild's command identifier exactly as for a real guild message.
     /// </summary>
     internal sealed class VirtualGuildCommandChannel : VirtualCommandChannel, IGuildChannel
     {
@@ -100,8 +93,7 @@ namespace HambotV2.Commands
         public VirtualGuildCommandChannel(IMessageChannel origin)
             : base(origin)
         {
-            // The origin of a guild interaction is the guild's text channel (an IGuildChannel);
-            // a non-guild origin would silently mis-scope the invocation, so fail loudly instead.
+            // A non-guild origin would silently mis-scope the invocation, so fail loudly instead.
             _originGuildChannel = origin as IGuildChannel
                 ?? throw new ArgumentException("The guild virtual channel requires a guild channel origin.", nameof(origin));
         }

@@ -2,12 +2,7 @@ using Discord;
 
 namespace HambotV2.Connections
 {
-    /// <summary>
-    /// The optional startup configuration: <c>BotConfiguration:Presence</c>
-    /// (<c>Type</c> + <c>Text</c>) for the initial activity and <c>BotConfiguration:Bio</c> for
-    /// the initial bio. Pure so startup fail-fast (naming the offending key) and the service
-    /// share one source of truth, and tests run without a host.
-    /// </summary>
+    /// <summary>Optional startup configuration (<c>BotConfiguration:Presence</c> Type+Text, <c>BotConfiguration:Bio</c>); pure so startup fail-fast and the service share one source of truth.</summary>
     internal sealed record PresenceStartupConfiguration
     {
         /// <summary>The configured initial activity; null means "set no activity".</summary>
@@ -18,10 +13,7 @@ namespace HambotV2.Connections
 
         public string Bio { get; init; } = string.Empty;
 
-        /// <summary>
-        /// Absent configuration parses successfully to null; invalid values collect errors naming
-        /// the offending key. The parsed value is non-null exactly when something is configured.
-        /// </summary>
+        /// <summary>Absent configuration parses successfully to null; invalid values collect errors naming the offending key.</summary>
         public static bool TryParse(IConfiguration configuration, out PresenceStartupConfiguration? parsed, out List<string> errors)
         {
             errors = new List<string>();

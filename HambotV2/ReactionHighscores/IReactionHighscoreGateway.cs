@@ -17,11 +17,7 @@ namespace HambotV2.ReactionHighscores
     /// <summary>The message the reaction landed on, when it could be resolved (cache or one REST fetch).</summary>
     internal sealed record ReactionMessageSnapshot(ulong GuildId, ulong ChannelId, ulong MessageId, ulong AuthorId);
 
-    /// <summary>
-    /// The narrow Discord seam the reaction-highscore intake needs: resolving the reacted-to message
-    /// (cache first, one bounded REST fetch on a miss), reading a channel for posting, and resolving a
-    /// user's display name for rendering. Kept an interface so tests run without a live gateway.
-    /// </summary>
+    /// <summary>The narrow Discord seam the reaction-highscore intake needs (message resolution, channel reads, display names); kept an interface so tests run without a live gateway.</summary>
     internal interface IReactionHighscoreGateway
     {
         /// <summary>Resolves the message behind a reaction event: guild id, channel, author. Null for DMs, uncached-and-unfetchable messages, or fetch failures.</summary>
@@ -30,11 +26,7 @@ namespace HambotV2.ReactionHighscores
         /// <summary>The channel to post into, or null when it is gone or not a message channel.</summary>
         IMessageChannel? GetChannel(ulong channelId);
 
-        /// <summary>
-        /// A user's display name in a guild for rendering (never a mention): the guild nickname with the username
-        /// after it — <c>nickname (username)</c> — or just the username when no nickname is set. Cache first,
-        /// one bounded REST fetch on a miss; null when unresolvable.
-        /// </summary>
+        /// <summary>A user's display name in a guild for rendering (never a mention): <c>nickname (username)</c>, or just the username when no nickname is set; null when unresolvable.</summary>
         Task<string?> GetDisplayNameAsync(ulong guildId, ulong userId, CancellationToken cancellationToken = default);
 
         /// <summary>Whether the user is a bot (cache first, one bounded REST fetch on a miss) — bot reactors never score.</summary>
@@ -43,16 +35,11 @@ namespace HambotV2.ReactionHighscores
         /// <summary>True when the custom emoji id exists in the guild — used to pick a display emoji that actually renders there.</summary>
         bool IsGuildEmoji(ulong guildId, ulong emojiId);
 
-        /// <summary>
-        /// The current human (non-bot, non-webhook) reactor ids of one emoji on a message, via bounded paged REST reads
-        /// (cache first for the message). Empty when the message is gone or the fetch fails — used to backfill the
-        /// score rows of messages that predate the feature or were reacted to while the bot was offline.
-        /// </summary>
+        /// <summary>The current human (non-bot, non-webhook) reactor ids of one emoji on a message via bounded paged REST reads; empty when the message is gone or the fetch fails — used to backfill score rows of messages that predate the feature or were reacted to while the bot was offline.</summary>
         Task<IReadOnlyList<ulong>> GetHumanReactorIdsAsync(ulong channelId, ulong messageId, string emojiKey, CancellationToken cancellationToken = default);
 
     }
 
-    /// <summary>The production seam over the shared gateway client.</summary>
     internal sealed class DiscordReactionHighscoreGateway : IReactionHighscoreGateway
     {
         private readonly DiscordSocketClient _client;

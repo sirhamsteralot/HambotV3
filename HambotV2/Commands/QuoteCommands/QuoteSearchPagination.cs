@@ -4,17 +4,12 @@ using HambotV2.Connections;
 namespace HambotV2.Commands.QuoteCommands
 {
     /// <summary>
-    /// The snapshot of one executed quote search: the term as typed and every match, already
-    /// ranked most relevant first (substring matches ahead of fuzzy ones), plus whether the
-    /// relevance cap truncated the list. Pages render from the snapshot, so paging shows the
-    /// search as it ran instead of re-querying and re-ranking on every click.
+    /// The snapshot of one executed quote search: the term as typed and every match, ranked most relevant first (substring matches ahead of fuzzy ones), plus whether the relevance cap truncated the list; pages render from the snapshot instead of re-querying and re-ranking on every click.
     /// </summary>
     internal sealed record QuoteSearchSnapshot(string Term, IReadOnlyList<DatabaseContext.Quote> Matches, bool Truncated);
 
     /// <summary>
-    /// The in-memory backlog of the quote search pagination: each invoker's latest search snapshot
-    /// under a search id the pagination buttons encode. One entry per invoker bounds memory; a
-    /// new search replaces the previous one, and stale buttons name a search id nobody holds.
+    /// The in-memory backlog of the quote search pagination: each invoker's latest search snapshot under a search id the buttons encode; one entry per invoker bounds memory, a new search replaces the previous one, and stale buttons name a search id nobody holds.
     /// </summary>
     internal sealed class QuoteSearchBacklog
     {
@@ -22,7 +17,6 @@ namespace HambotV2.Commands.QuoteCommands
         private long _nextSearchId;
         private readonly Dictionary<ulong, (long SearchId, QuoteSearchSnapshot Snapshot)> _latestByInvoker = new();
 
-        /// <summary>Keeps the snapshot as the invoker's current search and returns its id.</summary>
         public long Store(ulong invokerId, QuoteSearchSnapshot snapshot)
         {
             lock (_syncRoot)
@@ -33,7 +27,6 @@ namespace HambotV2.Commands.QuoteCommands
             }
         }
 
-        /// <summary>True when the invoker's current search is exactly the paged one; a newer search replaces it.</summary>
         public bool TryGet(ulong invokerId, long searchId, out QuoteSearchSnapshot? snapshot)
         {
             lock (_syncRoot)
@@ -47,34 +40,24 @@ namespace HambotV2.Commands.QuoteCommands
     }
 
     /// <summary>
-    /// The interactive pagination of the quote search results: the search command stores the ranked
-    /// match backlog and attaches a previous/next button pair whose custom ids encode the invoker,
-    /// the search, and the target page. Paging is invoker-owned and renders from the snapshot, so a
-    /// click needs no database access and never re-ranks the results.
+    /// The interactive pagination of the quote search results: button custom ids encode the invoker, the search, and the target page; paging is invoker-owned and renders from the snapshot, so a click needs no database access and never re-ranks the results.
     /// </summary>
     internal static class QuoteSearchPagination
     {
         internal const string CustomIdPrefix = "quotesearch:page:";
 
-        /// <summary>The reply to a click by anyone but the user the search ran for.</summary>
         internal const string ForeignClickerReply = "Only the user who requested this search can page through it";
 
         /// <summary>The reply to a button of a search that is no longer its invoker's current one (or was lost to a restart).</summary>
         internal const string UnavailableSearchReply = "This search's results are no longer available — run the search again";
 
-        /// <summary>How many matches one results page holds.</summary>
         internal const int PageSize = 10;
 
         /// <summary>How many of the ranked matches the backlog keeps — the cap that bounds a single invoker's snapshot.</summary>
         internal const int MaxResults = 100;
 
-        /// <summary>The custom id of the button owned by <paramref name="invokerId"/> for search <paramref name="searchId"/> that opens <paramref name="page"/>.</summary>
         internal static string CustomId(ulong invokerId, long searchId, int page) => $"{CustomIdPrefix}{invokerId}:{searchId}:{page}";
 
-        /// <summary>
-        /// True when the custom id is a quote search pagination button; the out-parameters carry the
-        /// owning invoker, the search, and the requested page.
-        /// </summary>
         internal static bool TryGetTargetPage(string? customId, out ulong invokerId, out long searchId, out int targetPage)
         {
             invokerId = 0;
@@ -105,9 +88,7 @@ namespace HambotV2.Commands.QuoteCommands
         internal static int PageCount(int matchCount) => (int)Math.Ceiling(matchCount / (double)PageSize);
 
         /// <summary>
-        /// One page of the snapshot: a header naming the term, the page, and the relevance cap, over
-        /// the page's number-prefixed quote lines. Trimmed to Discord's message limit so the in-place
-        /// modification never fails delivery either.
+        /// One page of the snapshot, trimmed to Discord's message limit so the in-place modification never fails delivery.
         /// </summary>
         internal static string RenderPage(QuoteSearchSnapshot search, int page)
         {
@@ -127,9 +108,7 @@ namespace HambotV2.Commands.QuoteCommands
         }
 
         /// <summary>
-        /// Handles one pagination button click. A foreign clicker is declined ephemerally; a button of
-        /// a search the backlog no longer holds gets the run-it-again reply; otherwise the snapshot's
-        /// requested page rewrites the public message with rebuilt buttons.
+        /// Handles one pagination button click: a foreign clicker is declined ephemerally, a search the backlog no longer holds gets the run-it-again reply, otherwise the requested page rewrites the message in place.
         /// </summary>
         internal static async Task HandleClickAsync(IPaginationButton button, QuoteSearchBacklog backlog)
         {

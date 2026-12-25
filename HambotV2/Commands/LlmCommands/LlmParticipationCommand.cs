@@ -7,13 +7,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// The single command for this server's LLM chat-participation knobs: no arguments lists every
-    /// knob with its effective value and layer (server override vs configured <c>Llm:Chat:*</c>
-    /// default); <c>&lt;knob&gt;</c> shows one knob; <c>&lt;knob&gt; &lt;value&gt;</c> stores a
-    /// per-guild override in the <c>GuildLlmChatSetting</c> table (validated against the knob's
-    /// range); <c>&lt;knob&gt; reset</c> drops the override. Overrides apply from the next message,
-    /// no restart; the daily reply cap stays with <c>llmreplycap</c> and the check interval stays
-    /// global config. Server-owner tier, guild-only.
+    /// Lists or overrides this server's LLM chat-participation knobs (per-guild overrides in the <c>GuildLlmChatSetting</c> table, validated against the knob's range and applied from the next message without a restart); the daily reply cap stays with <c>llmreplycap</c> and the check interval stays global config. Server-owner tier, guild-only.
     /// </summary>
     internal sealed class LlmParticipationCommand : ICommand
     {

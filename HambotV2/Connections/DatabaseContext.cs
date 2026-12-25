@@ -42,9 +42,7 @@ namespace HambotV2.Connections
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            // Per-guild scoping: tiers and settings are keyed per guild.
-            // Rows written before this change sit at the sentinel GuildId 0, which matches no
-            // real guild id, so legacy rows are inert (see the PerGuildScoping migration).
+            // Per-guild keys; rows written before this change sit at the sentinel GuildId 0, which matches no real guild id, so legacy rows are inert (see the PerGuildScoping migration).
             modelBuilder.Entity<User>().HasKey(user => new { user.GuildId, user.DiscordId });
             modelBuilder.Entity<CommandMetaData>().HasKey(command => new { command.GuildId, command.CommandName });
             modelBuilder.Entity<GuildSetting>().HasKey(setting => setting.GuildId);
@@ -168,7 +166,6 @@ namespace HambotV2.Connections
 
             public string Text { get; set; } = string.Empty;
 
-            /// <summary>Discord ID of the user who added the quote.</summary>
             public ulong AddedByDiscordId { get; set; }
 
             /// <summary>Timestamp of the adding message.</summary>
@@ -186,7 +183,6 @@ namespace HambotV2.Connections
             /// <summary>The reply text (1–1000 characters): plain text only — links are stored verbatim, files are never stored.</summary>
             public string Content { get; set; } = string.Empty;
 
-            /// <summary>Discord ID of the user who last modified the response.</summary>
             public ulong LastModifiedByDiscordId { get; set; }
 
             public DateTime CreatedAt { get; set; }
@@ -197,7 +193,6 @@ namespace HambotV2.Connections
         /// <summary>A pending reminder, scoped per user: the key carries the owner, so reminders follow them across guilds and direct messages.</summary>
         public class Reminder
         {
-            /// <summary>Discord ID of the user the reminder belongs to and is delivered to.</summary>
             public ulong OwnerDiscordId { get; set; }
 
             /// <summary>Per-owner sequential number: MAX(Number) + 1 at creation; never renumbered on cancellation.</summary>
@@ -221,20 +216,14 @@ namespace HambotV2.Connections
             public DateTimeOffset? FailedAtUtc { get; set; }
         }
 
-        /// <summary>
-        /// A global key-value setting: bot-owner-scope state that is not guild- or user-scoped,
-        /// persisted across restarts. First key: the operator notification channel id.
-        /// </summary>
+        /// <summary>A global key-value setting: bot-owner-scope state that is not guild- or user-scoped, persisted across restarts; first key: the operator notification channel id.</summary>
         public class BotSetting
         {
             public string Key { get; set; } = string.Empty;
             public string? Value { get; set; }
         }
 
-        /// <summary>
-        /// A user's ban from using the bot, scoped per guild: while an unexpired record exists,
-        /// the pipeline drops the user's invocations in that guild. Expiry null = permanent.
-        /// </summary>
+        /// <summary>A user's ban from using the bot, scoped per guild: while an unexpired record exists, the pipeline drops the user's invocations in that guild; expiry null = permanent.</summary>
         public class BotBan
         {
             public ulong GuildId { get; set; }
@@ -250,10 +239,7 @@ namespace HambotV2.Connections
             public DateTimeOffset? ExpiresAtUtc { get; set; }
         }
 
-        /// <summary>
-        /// One channel of a guild's LLM chat-context allowlist: while a guild has rows, the LLM chat
-        /// reader reads only these channels of that guild; no rows = all readable channels.
-        /// </summary>
+        /// <summary>One channel of a guild's LLM chat-context allowlist: while a guild has rows, the LLM chat reader reads only these channels of that guild; no rows = all readable channels.</summary>
         public class GuildLlmChannel
         {
             public ulong GuildId { get; set; }
@@ -261,11 +247,7 @@ namespace HambotV2.Connections
             public ulong ChannelId { get; set; }
         }
 
-        /// <summary>
-        /// One keyword of a guild's LLM participation keyword trigger, scoped per guild: stored
-        /// lowercase and matched case-insensitively as a whole word. The key carries the keyword,
-        /// so an already-configured keyword cannot be added twice.
-        /// </summary>
+        /// <summary>One keyword of a guild's LLM participation keyword trigger, scoped per guild: stored lowercase and matched case-insensitively as a whole word; the key carries the keyword, so an already-configured keyword cannot be added twice.</summary>
         public class GuildLlmKeyword
         {
             public const int MaxKeywordLength = 100;
@@ -276,12 +258,7 @@ namespace HambotV2.Connections
             public string Keyword { get; set; } = string.Empty;
         }
 
-        /// <summary>
-        /// One per-guild override of an <c>Llm:Chat:*</c> participation knob: the key is the knob
-        /// name (lowercase), the value the invariant-culture number — validated against the knob's
-        /// range when written. The key carries the knob, so one override per knob per guild; a row
-        /// absent means the configured default applies.
-        /// </summary>
+        /// <summary>One per-guild override of an <c>Llm:Chat:*</c> participation knob: the key is the knob name (lowercase), the value the invariant-culture number validated against the knob's range when written; the key carries the knob, so one override per knob per guild, and an absent row means the configured default applies.</summary>
         public class GuildLlmChatSetting
         {
             public const int MaxKeyLength = 64;
@@ -296,10 +273,7 @@ namespace HambotV2.Connections
             public string Value { get; set; } = string.Empty;
         }
 
-        /// <summary>
-        /// A runtime override of the link-repost origin→mirror mapping, global across guilds:
-        /// written only by the bot owner (<c>!linkfixmap</c>), layered over the shipped defaults.
-        /// </summary>
+        /// <summary>A runtime override of the link-repost origin→mirror mapping, global across guilds: written only by the bot owner (<c>!linkfixmap</c>), layered over the shipped defaults.</summary>
         public class LinkFixMapping
         {
             /// <summary>The origin host, normalized to lowercase bare form (e.g. <c>x.com</c>).</summary>
@@ -309,10 +283,7 @@ namespace HambotV2.Connections
             public string MirrorHost { get; set; } = string.Empty;
         }
 
-        /// <summary>
-        /// One tracked emoji of a guild's reaction-highscore board, scoped per guild. The key is the
-        /// unicode emoji itself, or the custom emoji's id as a string.
-        /// </summary>
+        /// <summary>One tracked emoji of a guild's reaction-highscore board, scoped per guild.</summary>
         public class TrackedReactionEmoji
         {
             public ulong GuildId { get; set; }
@@ -321,10 +292,7 @@ namespace HambotV2.Connections
             public string EmojiKey { get; set; } = string.Empty;
         }
 
-        /// <summary>
-        /// An alias emoji grouped under a tracked emoji, scoped per guild: reactions with the alias key score
-        /// on the group's canonical emoji. The alias may be a custom emoji of another server (usable via nitro).
-        /// </summary>
+        /// <summary>An alias emoji grouped under a tracked emoji, scoped per guild: reactions with the alias key score on the group's canonical emoji; the alias may be a custom emoji of another server (usable via nitro).</summary>
         public class TrackedReactionEmojiAlias
         {
 
@@ -345,12 +313,7 @@ namespace HambotV2.Connections
             public ulong MessageId { get; set; }
         }
 
-        /// <summary>
-        /// One reaction counted on the highscore board, scoped per guild: adds insert, removals delete.
-        /// The emoji key is the raw reacted emoji (an alias stays an alias) — a group's live score counts
-        /// distinct reactors over all its keys, so one reactor is one vote per (message, group).
-        /// No message content is stored — ids and the emoji key only.
-        /// </summary>
+        /// <summary>One reaction counted on the highscore board, scoped per guild: adds insert, removals delete; the emoji key is the raw reacted emoji (an alias stays an alias) and a group's live score counts distinct reactors over all its keys, so one reactor is one vote per (message, group); no message content is stored — ids and the emoji key only.</summary>
         public class ReactionScore
         {
             public ulong GuildId { get; set; }
@@ -368,10 +331,7 @@ namespace HambotV2.Connections
             public ulong ReactorId { get; set; }
         }
 
-        /// <summary>
-        /// A message's reaction-highscore record per (guild, emoji): the peak score every display shows
-        /// (never decreases) and, once the message has held the lead, the bot's announcement post id.
-        /// </summary>
+        /// <summary>A message's reaction-highscore record per (guild, emoji): the peak score every display shows (never decreases) and, once the message has held the lead, the bot's announcement post id.</summary>
         public class ReactionHighscore
         {
             public ulong GuildId { get; set; }

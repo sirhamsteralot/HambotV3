@@ -1,9 +1,7 @@
 namespace HambotV2.Commands
 {
     /// <summary>
-    /// The group a command is listed under in the help list. The declaration order is the
-    /// groups' display order. Presentation-only: a category never affects permissions,
-    /// cooldowns, or execution.
+    /// Help-list grouping only: the declaration order is the groups' display order, and a category never affects permissions, cooldowns, or execution.
     /// </summary>
     internal enum CommandCategory
     {
@@ -18,7 +16,6 @@ namespace HambotV2.Commands
         Llm
     }
 
-    /// <summary>The validity check and the help list's group header for each category.</summary>
     internal static class CommandCategories
     {
         public const CommandCategory Minimum = CommandCategory.General;

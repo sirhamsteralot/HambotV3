@@ -4,13 +4,7 @@ using HambotV2.Watchdog;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>
-    /// Manages the operator notification channel: where errors, failures, and criticals
-    /// are posted. No arguments report the current channel (or that none is set);
-    /// a channel mention or raw channel id sets it and persists the setting across restarts in the
-    /// global `BotSetting` storage; `clear` unsets it. Global bot-owner scope (tier 4 by default),
-    /// usable in direct messages, with help text.
-    /// </summary>
+    /// <summary>Manages the operator notification channel (show, set, or clear); the setting persists across restarts in the global `BotSetting` storage. Bot-owner tier, usable in direct messages.</summary>
     internal sealed class NotifyChannelCommand : ICommand
     {
         private readonly INotificationChannelStore? _channelStore;
@@ -26,10 +20,7 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.BackupsAndStability;
 
-        /// <summary>
-        /// Slash surface: the operation stays free-form so <c>clear</c> and a raw
-        /// channel id parse exactly as on the text surface.
-        /// </summary>
+        /// <summary>Slash surface: free-form so <c>clear</c> and a raw channel id parse exactly as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Omit to show, a channel mention or id, or clear");
 

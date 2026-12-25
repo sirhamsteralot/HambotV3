@@ -6,10 +6,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// Lists this server's LLM participation keyword trigger list (whole-word, case-insensitive
-    /// matches); <c>clear</c> empties it. Adding and removing live in their own commands,
-    /// <c>llmkeywordadd</c> / <c>llmkeywordremove</c>, which take a whole list at once. Changes
-    /// apply from the next message, no restart. Admin tier, guild-only.
+    /// Keyword changes apply from the next message, no restart; adding and removing live in <c>llmkeywordadd</c> / <c>llmkeywordremove</c>.
     /// </summary>
     internal sealed class LlmKeywordsCommand : ICommand
     {
@@ -19,13 +16,11 @@ namespace HambotV2.Commands.LlmCommands
         public int DefaultPermissionTier => PermissionTier.Admin;
         public CommandCategory Category => CommandCategory.Llm;
 
-        /// <summary>Slash surface: no arguments lists the keywords, clear empties the list.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("Omit to list the keywords, or: clear");
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // The keyword list is per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("The 'llmkeywords' list is per-server and only available in servers.");

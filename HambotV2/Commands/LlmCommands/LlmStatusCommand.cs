@@ -5,11 +5,6 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>
-    /// Reports the LLM state: active/inactive, the effective model per surface and its layer, the
-    /// kill switch, presence/bio job states with their intervals, per-feature usage for the current
-    /// UTC day, the daily budget, and consecutive failures. Bot-owner tier, DM-usable.
-    /// </summary>
     internal sealed class LlmStatusCommand : ICommand
     {
         private readonly ILlmGate? _gate;
@@ -29,7 +24,6 @@ namespace HambotV2.Commands.LlmCommands
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.Llm;
 
-        /// <summary>Slash surface: administrative, no arguments.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand => ApplicationCommandDeclaration.NoArguments;
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)

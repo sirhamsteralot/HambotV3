@@ -6,12 +6,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.SystemCommands
 {
     /// <summary>
-    /// Bans a user from using the bot in this guild, temporarily or permanently. Escalation
-    /// guard: only users strictly below the invoker's effective tier can be banned — never the
-    /// invoker themselves, never the guild owner or the configured bot owner (the implicit
-    /// owner tiers are exempt from enforcement, so their records would be inert, and a ban
-    /// would leave them unable to lift it from chat). Leading duration tokens — the reminder
-    /// duration forms — make the ban temporary; omitting them makes it permanent.
+    /// Bans a user from using the bot in this guild, temporarily (leading duration tokens) or permanently; only users strictly below the invoker's effective tier can be banned — the implicit owner tiers are exempt, so their records would be inert and a ban would leave them unable to lift it from chat.
     /// </summary>
     internal class BanUserCommand : ICommand
     {
@@ -21,7 +16,6 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.Moderator;
         public CommandCategory Category => CommandCategory.Moderation;
 
-        /// <summary>Slash surface: the target picked from Discord's user picker, the duration as free text.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand => new(
         [
             new ApplicationCommandOption("user", "The user to ban from the bot", ApplicationCommandOptionKind.User),
@@ -30,7 +24,6 @@ namespace HambotV2.Commands.SystemCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Bans are per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server state and is only available in servers");
@@ -63,7 +56,6 @@ namespace HambotV2.Commands.SystemCommands
                 return;
             }
 
-            // Leading duration tokens make the ban temporary; the command takes nothing else.
             bool temporary = ReminderDurationParser.TryParse(arguments, 1, out TimeSpan duration, out int durationTokens);
             if (arguments.Count > 1 && (!temporary || arguments.Count > 1 + durationTokens))
             {

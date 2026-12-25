@@ -1,9 +1,6 @@
 namespace HambotV2
 {
-    /// <summary>
-    /// Startup validation of required configuration keys. Failing fast with an explicit
-    /// message beats discovering a missing token or connection string at login/connection time.
-    /// </summary>
+    /// <summary>Failing fast with an explicit message beats discovering a missing token or connection string at login/connection time.</summary>
     internal static class ConfigurationValidator
     {
         public static List<string> GetMissingKeys(IConfiguration configuration)

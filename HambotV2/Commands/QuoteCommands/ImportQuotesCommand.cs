@@ -5,12 +5,7 @@ using System.Text.Json;
 
 namespace HambotV2.Commands.QuoteCommands
 {
-    /// <summary>
-    /// Imports the old bot's quotes into the invoking guild: the configured bot
-    /// owner attaches the old `quoteSettings.json` to the invocation message. Tier 4 by default —
-    /// reachable only through configuration and effectively immutable at runtime — so
-    /// only the bot owner can ever run it.
-    /// </summary>
+    /// <summary>Imports the old bot's `quoteSettings.json` (attached to the invocation message) into the invoking guild. Tier 4 by default — reachable only through configuration — so only the bot owner can run it.</summary>
     internal class ImportQuotesCommand : ICommand
     {
         private readonly IHttpContentDownloader _downloader;
@@ -28,7 +23,6 @@ namespace HambotV2.Commands.QuoteCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Quotes are per-guild state; the DM scope has no guild to import into.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server state and is only available in servers");
@@ -69,8 +63,7 @@ namespace HambotV2.Commands.QuoteCommands
                 return;
             }
 
-            // All-or-nothing validation: the whole file is checked before anything is
-            // stored, so a failed import leaves the guild's quotes untouched.
+            // All-or-nothing: the whole file is validated before anything is stored, so a failed import leaves the guild's quotes untouched.
             for (int index = 0; index < entries.Count; index++)
             {
                 string? text = entries[index].quote;
@@ -87,9 +80,7 @@ namespace HambotV2.Commands.QuoteCommands
                 }
             }
 
-            // Storage: appended in file order, continuing the per-guild numbering,
-            // 0-based like the old bot's index list — an empty guild imports starting at #0 — the
-            // legacy date survives the migration, falling back to the import message.
+            // Appended in file order, continuing the per-guild numbering (0-based like the old bot, so an empty guild starts at #0); the legacy date survives, falling back to the import message.
             int nextNumber = (await context.DbContext.Quotes
                 .Where(item => item.GuildId == guildId)
                 .MaxAsync(item => (int?)item.Number) ?? -1) + 1;

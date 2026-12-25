@@ -4,11 +4,7 @@ using Discord.WebSocket;
 namespace HambotV2.Connections
 {
     /// <summary>
-    /// <see cref="IPresenceGateway"/> over the shared gateway client. Discord.Net 3.20.2 supports the
-    /// profile routes natively: the per-guild member route is
-    /// <c>IGuild.ModifyCurrentUserAsync</c> (<c>SelfGuildUserProperties.Bio/Avatar/Banner</c>, all
-    /// clearable as specified-null), and the global avatar route is <c>ISelfUser.ModifyAsync</c>.
-    /// There is no global banner route for bots, so banners apply per guild only.
+    /// <see cref="IPresenceGateway"/> over the shared gateway client; Discord.Net 3.20.2 supports the profile routes natively (per-guild via <c>IGuild.ModifyCurrentUserAsync</c>, global avatar via <c>ISelfUser.ModifyAsync</c>), but there is no global banner route for bots — banners apply per guild only.
     /// </summary>
     internal sealed class DiscordPresenceGateway : IPresenceGateway
     {
@@ -19,8 +15,7 @@ namespace HambotV2.Connections
         {
             _client = client;
 
-            // Subscribe here, not lazily: the service is resolved before the gateway hosted
-            // service starts, so the Ready event cannot be missed.
+            // Subscribe here, not lazily: the service is resolved before the gateway hosted service starts, so the Ready event cannot be missed.
             _client.Ready += OnReadyAsync;
         }
 

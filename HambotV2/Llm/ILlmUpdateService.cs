@@ -11,20 +11,16 @@ namespace HambotV2.Llm
         Failed,
         /// <summary>The model's reply failed validation — the current state was kept.</summary>
         InvalidOutput,
-        /// <summary>The validated output was applied to the surface.</summary>
         Applied
     }
 
     /// <summary>
-    /// Manual entry point into the LLM update loop (the <c>!llmupdate</c> command). The same
-    /// instance also runs the scheduled jobs, so manual and scheduled runs are serialized.
+    /// Manual entry point (<c>!llmupdate</c>); the same instance runs the scheduled jobs, so manual and scheduled runs are serialized.
     /// </summary>
     internal interface ILlmUpdateService
     {
-        /// <summary>Runs one update for the surface now, regardless of the scheduled-job flags; still goes through the gate.
-        /// <paramref name="guildId"/> scopes chat context to that guild — read only when the guild opted in
-        /// (<c>!llmcontext on</c>); null (a DM trigger) reads no chat. The scheduled jobs are separate
-        /// automatic runs that read chat from every opted-in guild.</summary>
+        /// <summary>Runs one update now, regardless of the scheduled-job flags, still through the gate.
+        /// <paramref name="guildId"/> scopes chat context to that guild (read only when opted in); null reads no chat.</summary>
         Task<LlmUpdateOutcome> UpdateAsync(LlmSurface surface, ulong? guildId = null, CancellationToken cancellationToken = default);
     }
 }

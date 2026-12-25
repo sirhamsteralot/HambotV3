@@ -21,10 +21,7 @@ namespace HambotV2.Commands
         CommandCategory Category { get; }
 
         /// <summary>
-        /// Slash-surface declaration: null — the default — keeps the command text-only;
-        /// an instance opts the command into the Discord application-command surface. Only
-        /// administrative/configuration commands, commands acting solely on the invoking user's
-        /// own state, and read-only community commands such as the quote search declare one.
+        /// Null (the default) keeps the command text-only; an instance opts into the slash surface. Only administrative/configuration, invoker-scoped, and read-only community commands declare one.
         /// </summary>
         ApplicationCommandDeclaration? ApplicationCommand => null;
 

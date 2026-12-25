@@ -6,11 +6,7 @@ using HambotV2.SlashCommands;
 namespace HambotV2.Commands.LlmCommands
 {
     /// <summary>
-    /// The LLM model: no args shows the effective model per surface and which layer supplied it,
-    /// <c>list</c> shows the provider's available model ids, <c>&lt;name&gt;</c> sets the global
-    /// runtime override, <c>clear</c> removes it, and <c>&lt;chat|presence|bio&gt;</c> scopes the
-    /// show/set/clear to one surface (persisted, validated against the provider's list).
-    /// Admin tier, DM-usable.
+    /// No args shows the effective model per surface and which layer supplied it; set/clear overrides are persisted and validated against the provider's list. DM-usable.
     /// </summary>
     internal sealed class ModelCommand : ICommand
     {

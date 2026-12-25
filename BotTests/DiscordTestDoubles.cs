@@ -10,15 +10,11 @@ using System.Threading.Tasks;
 
 namespace BotTests
 {
-    /// <summary>/// Shared Moq doubles for the Discord message surface plus an in-memory database, so command
-    /// and permission tests run without Discord or PostgreSQL.
-    ///</summary>
+    /// <summary>Shared Moq doubles for the Discord message surface plus an in-memory database, so command and permission tests run without Discord or PostgreSQL.</summary>
     internal static class DiscordTestDoubles
     {
-        /// <summary>The guild id used by the doubles unless a test needs multiple guilds.</summary>
         public const ulong DefaultGuildId = 1;
 
-        /// <summary>Each caller gets its own isolated in-memory database.</summary>
         public static DatabaseContext CreateDatabase()
         {
             return new DatabaseContext(
@@ -34,7 +30,6 @@ namespace BotTests
             return user;
         }
 
-        /// <summary>A fully wired mock command satisfying the ICommand contract (help text included).</summary>
         public static Mock<ICommand> CreateMockCommand(string name, int defaultPermissionTier = 0)
         {
             var command = new Mock<ICommand>();
@@ -63,7 +58,6 @@ namespace BotTests
             return CreateMessage(channel, content, authorId, timestamp);
         }
 
-        /// <summary>A guild message mock whose channel belongs to a guild owned by <paramref name="guildOwnerId"/>.</summary>
         public static Mock<IMessage> CreateGuildMessage(string content, ulong authorId, ulong guildOwnerId, List<string> sentMessages, ulong guildId = DefaultGuildId, DateTimeOffset? timestamp = null, IAttachment? attachment = null, List<MessageComponent?>? sentComponents = null)
         {
             return CreateGuildMessage(content, authorId, guildOwnerId, sentMessages, attachment is null ? [] : [attachment], guildId, timestamp, sentComponents);
@@ -75,8 +69,7 @@ namespace BotTests
             var guild = new Mock<IGuild>();
             guild.SetupGet(g => g.OwnerId).Returns(guildOwnerId);
 
-            // ITextChannel is both an IMessageChannel and a guild channel carrying the guild (and
-            // with it the owner id used for the guild-owner tier override).
+            // ITextChannel is both an IMessageChannel and a guild channel carrying the guild (and with it the owner id used for the guild-owner tier override).
             var channel = new Mock<ITextChannel>();
             channel.SetupGet(c => c.GuildId).Returns(guildId);
             channel.SetupGet(c => c.Guild).Returns(guild.Object);
@@ -85,17 +78,12 @@ namespace BotTests
             return CreateMessage(channel, content, authorId, timestamp, attachments);
         }
 
-        /// <summary>An attachment mock with the given CDN url and filename.</summary>
         public static IAttachment CreateAttachment(string url = "https://cdn.example.test/quoteSettings.json", string filename = "quoteSettings.json")
         {
             return Mock.Of<IAttachment>(attachment => attachment.Url == url && attachment.Filename == filename);
         }
 
-        /// <summary>
-        /// Advances the fake clock in steps — firing the pending timers once per step — until the
-        /// condition holds: the standard way to drive a hosted loop over FakeTimeProvider and wait
-        /// for its end state instead of an intermediate signal.
-        /// </summary>
+        /// <summary>Advances the fake clock in steps until the condition holds — the standard way to drive a hosted loop over FakeTimeProvider and wait for its end state instead of an intermediate signal.</summary>
         public static async Task AdvanceUntilAsync(FakeTimeProvider time, Func<bool> condition, TimeSpan step, int maxSteps = 2000)
         {
             for (int i = 0; i < maxSteps && !condition(); i++)

@@ -7,22 +7,15 @@ using Microsoft.EntityFrameworkCore;
 namespace HambotV2.Commands.ReminderCommands
 {
     /// <summary>
-    /// Creates a personal timed reminder: the leading duration tokens give
-    /// the wait, the remainder is the reminder message, and the bot confirms in-channel echoing
-    /// the message and the due time. The leading <c>every</c> token instead creates a recurring
-    /// reminder: first due after the interval, re-scheduled after each delivery,
-    /// with a configurable minimum interval and a separate per-user cap. Reminders are
-    /// user-scoped, so the command works in both guild channels and direct messages.
+    /// Creates a personal timed reminder; the leading <c>every</c> token instead creates a recurring one — first due after the interval, re-scheduled after each delivery, with a configurable minimum interval and a separate per-user cap. User-scoped, so it works in guild channels and direct messages.
     /// </summary>
     internal sealed class RemindMeCommand : ICommand
     {
-        /// <summary>Maximum reminder message length.</summary>
         internal const int MaxMessageLength = 500;
 
         /// <summary>Maximum pending one-shot reminders per user; recurring rows never consume these slots.</summary>
         internal const int MaxPendingReminders = 10;
 
-        /// <summary>The token that switches the invocation to the recurring form.</summary>
         internal const string RecurrenceToken = "every";
 
         private readonly IScheduledDeliverySignal _deliverySignal;
@@ -40,10 +33,7 @@ namespace HambotV2.Commands.ReminderCommands
         public int DefaultPermissionTier => PermissionTier.Everyone;
         public CommandCategory Category => CommandCategory.Reminders;
 
-        /// <summary>
-        /// Slash surface: the argument line stays free-form so the recurring
-        /// <c>every</c> form parses exactly as on the text surface.
-        /// </summary>
+        /// <summary>Slash surface: the argument line stays free-form so the recurring <c>every</c> form parses exactly as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("The reminder arguments, e.g. 1d 12h water the plants, or every 1d take vitamins for a recurring one");
 
@@ -51,8 +41,6 @@ namespace HambotV2.Commands.ReminderCommands
         {
             var arguments = CommandArguments.Parse(message.Content);
 
-            // The leading "every" token switches to the recurring form: the interval
-            // follows it, then the message. Accepted case-insensitively like the duration units.
             bool recurring = string.Equals(arguments.Get(0), RecurrenceToken, StringComparison.OrdinalIgnoreCase);
             int durationIndex = recurring ? 1 : 0;
 
@@ -81,7 +69,6 @@ namespace HambotV2.Commands.ReminderCommands
 
             if (recurring)
             {
-                // The recurrence interval has a configurable floor, enforced in-channel.
                 if (duration < _settings.MinRecurrenceInterval)
                 {
                     await message.Channel.SendMessageAsync(
@@ -89,8 +76,7 @@ namespace HambotV2.Commands.ReminderCommands
                     return;
                 }
 
-                // Separate per-user cap on pending recurring reminders: recurring rows
-                // never consume one-shot slots, so both caps are counted independently.
+                // Separate per-user cap on pending recurring reminders: recurring rows never consume one-shot slots, so both caps are counted independently.
                 int recurringCount = await context.DbContext.Reminders
                     .CountAsync(reminder => reminder.OwnerDiscordId == ownerId
                         && reminder.RecurrenceInterval != null
@@ -104,8 +90,7 @@ namespace HambotV2.Commands.ReminderCommands
             }
             else
             {
-                // Per-user cap of pending one-shot reminders; failed rows are not
-                // pending, and recurring rows hold their own slots.
+                // Per-user cap of pending one-shot reminders; failed rows are not pending, and recurring rows hold their own slots.
                 int pendingCount = await context.DbContext.Reminders
                     .CountAsync(reminder => reminder.OwnerDiscordId == ownerId
                         && reminder.RecurrenceInterval == null
@@ -118,10 +103,7 @@ namespace HambotV2.Commands.ReminderCommands
                 }
             }
 
-            // Sequential per-user numbering, mirroring the quotes' per-guild numbering:
-            // MAX(Number) + 1 within the owner, so cancelling the highest-numbered reminder
-            // frees its number; cancellation never renumbers the remaining ones. Recurring rows
-            // keep their number across deliveries because the row persists.
+            // Sequential per-user numbering (MAX(Number) + 1 within the owner): cancelling the highest-numbered reminder frees its number and never renumbers the rest; recurring rows keep their number across deliveries because the row persists.
             int nextNumber = (await context.DbContext.Reminders
                 .Where(reminder => reminder.OwnerDiscordId == ownerId)
                 .MaxAsync(reminder => (int?)reminder.Number) ?? -1) + 1;
@@ -140,8 +122,7 @@ namespace HambotV2.Commands.ReminderCommands
             context.DbContext.Reminders.Add(reminderEntity);
             await context.DbContext.SaveChangesAsync();
 
-            // The new reminder may be the earliest pending one: wake the delivery loop so it
-            // re-schedules instead of sleeping to the old horizon.
+            // The new reminder may be the earliest pending one: wake the delivery loop so it re-schedules instead of sleeping to the old horizon.
             _deliverySignal.NotifyPendingSetChanged();
 
             string confirmation = recurring

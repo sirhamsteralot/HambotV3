@@ -1,13 +1,8 @@
 namespace HambotV2.LinkFix
 {
     /// <summary>
-    /// The bounds from the optional <c>LinkFix</c> configuration section: distinct links per
-    /// repost (<c>LinkFix:MaxLinksPerMessage</c>, default 5), the per-channel cooldown
-    /// (<c>LinkFix:ChannelCooldownSeconds</c>, 0 = disabled), and the mapping cap
-    /// (<c>LinkFix:MaxMappings</c>, default 50). A null or invalid entry falls back to the
-    /// default, so a typo in configuration degrades to the shipped value instead of breaking the
-    /// feature — the same treatment <c>ReminderSettings</c> gets. No key names a host: the
-    /// origin→mirror table is runtime state (<c>!linkfixmap</c>).
+    /// Bounds from the optional <c>LinkFix</c> section; a null or invalid entry falls back to the shipped default, so a typo degrades instead of breaking the feature.
+    /// No key names a host: the origin→mirror table is runtime state (<c>!linkfixmap</c>).
     /// </summary>
     internal sealed record LinkFixSettings
     {
@@ -25,23 +20,15 @@ namespace HambotV2.LinkFix
         /// <summary>Cap on the effective mapping size (shipped origins plus override-only origins).</summary>
         public int MaxMappings { get; init; } = DefaultMaxMappings;
 
-        /// <summary>
-        /// Gate Reddit reposts on the mirror's preview declaring a video: a Reddit post is only
-        /// worth a repost when the fix buys a video embed. False reposts every eligible Reddit link
-        /// without checking — the escape hatch for a mirror that serves no preview metadata.
-        /// </summary>
+        /// <summary>Gate Reddit reposts on the mirror's preview declaring a video — a Reddit post is only worth a repost when the fix buys a video embed. False reposts every eligible link (escape hatch for mirrors without preview metadata).</summary>
         public bool RedditVideoProbe { get; init; } = true;
 
         /// <summary>Per-check HTTP timeout; a check that times out counts as no video (fail closed).</summary>
         public TimeSpan VideoProbeTimeout { get; init; } = TimeSpan.FromSeconds(DefaultVideoProbeTimeoutSeconds);
 
-        /// <summary>How long a preview verdict is reused before the link is checked again.</summary>
         public TimeSpan VideoProbeCacheLifetime { get; init; } = TimeSpan.FromMinutes(DefaultVideoProbeCacheMinutes);
 
-        /// <summary>
-        /// Suppress the original message's embeds once the repost has replaced them, so the faulty preview is not
-        /// shown twice. Needs Manage Messages; without it the repost stands and the original keeps its embed.
-        /// </summary>
+        /// <summary>Suppress the original's embeds once the repost replaced them, so the faulty preview is not shown twice. Needs Manage Messages; without it the original keeps its embed.</summary>
         public bool SuppressOriginalEmbeds { get; init; } = true;
 
         public static LinkFixSettings FromConfiguration(IConfiguration? configuration)

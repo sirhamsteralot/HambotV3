@@ -1,19 +1,11 @@
 namespace HambotV2.Commands.ReminderCommands
 {
-    /// <summary>
-    /// The recurring-reminder limits from the optional <c>Reminders</c> configuration section:
-    /// the minimum recurrence interval (<c>Reminders:MinRecurrenceMinutes</c>, default
-    /// 10) and the separate per-user cap on pending recurring reminders
-    /// (<c>Reminders:MaxRecurring</c>, default 5). A null or invalid entry falls back to the
-    /// default, so a typo in configuration degrades to the shipped value instead of breaking
-    /// the command — the same treatment the per-tier cooldown windows get.
-    /// </summary>
+    /// <summary>The recurring-reminder limits from the optional <c>Reminders</c> configuration section: the minimum recurrence interval (<c>Reminders:MinRecurrenceMinutes</c>, default 10) and the per-user cap on pending recurring reminders (<c>Reminders:MaxRecurring</c>, default 5); a null or invalid entry falls back to the default, so a typo in configuration degrades to the shipped value instead of breaking the command.</summary>
     internal sealed record ReminderSettings
     {
         internal const int DefaultMinRecurrenceMinutes = 10;
         internal const int DefaultMaxRecurring = 5;
 
-        /// <summary>Shortest accepted recurrence interval.</summary>
         public TimeSpan MinRecurrenceInterval { get; init; } = TimeSpan.FromMinutes(DefaultMinRecurrenceMinutes);
 
         /// <summary>Maximum pending recurring reminders per user; 0 disables recurring reminders.</summary>
@@ -37,12 +29,7 @@ namespace HambotV2.Commands.ReminderCommands
         }
     }
 
-    /// <summary>
-    /// Human-readable recurrence intervals for replies and lists: the non-zero
-    /// day/hour/minute/second components of the interval, largest first — e.g.
-    /// <c>1d 12h</c>, <c>10m</c>. The parser-built intervals are sums of whole units, so this
-    /// form always echoes what the user typed.
-    /// </summary>
+    /// <summary>Human-readable recurrence intervals for replies and lists: the non-zero day/hour/minute/second components of the interval, largest first — e.g. <c>1d 12h</c>, <c>10m</c>; the parser-built intervals are sums of whole units, so this form always echoes what the user typed.</summary>
     internal static class ReminderIntervalFormat
     {
         public static string Format(TimeSpan interval)

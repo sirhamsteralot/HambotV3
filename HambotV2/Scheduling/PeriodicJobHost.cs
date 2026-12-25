@@ -2,19 +2,7 @@ using HambotV2.Maintenance;
 
 namespace HambotV2.Scheduling
 {
-    /// <summary>
-    /// The one hosted loop behind every fixed-interval periodic job (the watchdog §3.13 and the
-    /// quote-of-the-day §3.17; the due-time delivery engine
-    /// <see cref="ScheduledMessageDeliveryService{TMessage}"/> is a different shape and stays,
-    /// and the LLM presence/bio loops run inside their own service (§3.12), not on this host). A job supplies a name,
-    /// an interval supplier (re-read every tick, so a runtime change applies from the next tick)
-    /// and the run callback; the first tick runs immediately. The host sleeps on the injected
-    /// <see cref="TimeProvider"/>, capped by a bounded fallback poll so clock drift can never
-    /// stall the loop, re-arms even when a tick fails (a failing job never spins hot), and never
-    /// lets an exception crash it. While maintenance mode is active (when the job opts in) the
-    /// run is paused and the loop re-checks at the fallback poll; the resume hook fires once when
-    /// maintenance ends.
-    /// </summary>
+    /// <summary>The one hosted loop behind every fixed-interval periodic job: the interval supplier is re-read every tick so a runtime change applies from the next tick, the first tick runs immediately, every sleep is capped by a bounded fallback poll so clock drift cannot stall the loop, a failed tick re-arms instead of spinning hot, and maintenance mode pauses the run.</summary>
     internal sealed class PeriodicJobHost : BackgroundService
     {
         /// <summary>Bounded fallback poll: caps every sleep, so drift and maintenance transitions are noticed within this bound.</summary>
@@ -62,8 +50,7 @@ namespace HambotV2.Scheduling
             {
                 try
                 {
-                    // Maintenance mode: the run is paused entirely and the loop re-checks at
-                    // the fallback poll, so the end of a restore is noticed quickly.
+                    // Maintenance mode pauses the run entirely; the loop re-checks at the fallback poll so the end of a restore is noticed quickly.
                     if (_maintenanceMode?.IsActive == true)
                     {
                         maintenanceWasActive = true;
@@ -88,8 +75,7 @@ namespace HambotV2.Scheduling
                         }
                         finally
                         {
-                            // Re-arm even when the tick failed or was cancelled, so a failing
-                            // job waits a full interval instead of spinning hot.
+                            // Re-arm even when the tick failed or was cancelled, so a failing job waits a full interval instead of spinning hot.
                             nextRunAt = _timeProvider.GetUtcNow() + _interval();
                         }
                     }
@@ -102,7 +88,7 @@ namespace HambotV2.Scheduling
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
-                    // Shutdown.
+                    // Shutdown: the token check above exits the loop.
                 }
                 catch (Exception ex)
                 {

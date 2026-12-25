@@ -5,12 +5,7 @@ using HambotV2.SlashCommands;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>
-    /// Removes a whole list of LLM participation keywords at once: a comma-separated list, each entry
-    /// trimmed and lowercased; multi-word keywords are allowed, a keyword cannot contain a comma.
-    /// Entries that are not configured are reported, not an error. Changes apply from the next
-    /// message, no restart. Admin tier, guild-only.
-    /// </summary>
+    /// <summary>Removes a whole comma-separated list of LLM participation keywords at once (entries trimmed and lowercased, multi-word allowed, no commas inside a keyword); entries not configured are reported, not an error. Admin tier, guild-only.</summary>
     internal sealed class LlmKeywordRemoveCommand : ICommand
     {
         public string Name => "llmkeywordremove";
@@ -25,7 +20,6 @@ namespace HambotV2.Commands.LlmCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // The keyword list is per-guild state; the DM scope has no guild to manage.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("The 'llmkeywordremove' command is per-server and only available in servers.");

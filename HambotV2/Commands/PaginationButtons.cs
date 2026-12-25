@@ -2,11 +2,7 @@ using Discord;
 
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// A pagination button click as the pagination cores see it: free of gateway types, with the
-    /// ephemeral and in-place reply paths as separate operations, so click handling is unit-testable
-    /// without a live Discord connection.
-    /// </summary>
+    /// <summary>A pagination button click as the pagination cores see it: free of gateway types, with the ephemeral and in-place reply paths as separate operations, so click handling is unit-testable without a live Discord connection.</summary>
     internal interface IPaginationButton
     {
         IUser User { get; }
@@ -18,11 +14,7 @@ namespace HambotV2.Commands
         Task ModifyListInPlaceAsync(string content, MessageComponent? components);
     }
 
-    /// <summary>
-    /// The shared previous/next button pair every paginated list renders: disabled at its bounds,
-    /// null when the list fits one page. Each caller composes its own custom ids; the pair logic
-    /// and the button rendering are common.
-    /// </summary>
+    /// <summary>The shared previous/next button pair every paginated list renders: disabled at its bounds, null when the list fits one page; each caller composes its own custom ids, and the pair logic and button rendering are common.</summary>
     internal static class PaginationButtons
     {
         /// <summary>The disabled state per direction for the current page; null when the list fits one page.</summary>

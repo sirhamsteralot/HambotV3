@@ -6,14 +6,7 @@ using HambotV2.Scheduling;
 namespace HambotV2.Watchdog
 {
     /// <summary>
-    /// The watchdog loop: every check interval it evaluates operator-relevant degradation —
-    /// gateway down past a threshold, backup trouble read from the shared status file (failed
-    /// validation, overdue backups, failed/overdue restore test), maintenance mode, and the
-    /// notification channel being unreachable — and alerts the bot owner by DM, additionally
-    /// posting to the configured notification channel. Each condition alerts once on its rising
-    /// edge, re-alerts at most once per re-alert interval while it persists, and announces recovery
-    /// once. Without a configured bot owner the alerts degrade to logs. A failing check is
-    /// logged, never propagated.
+    /// Alerts the bot owner (DM + notification channel) on operator-relevant degradation: rising-edge alert, re-alert at most once per interval, recovery announced once; without a configured owner, logs only. See docs/software-design.md §3.13.
     /// </summary>
     internal sealed class WatchdogService : BackgroundService
     {
@@ -99,7 +92,7 @@ namespace HambotV2.Watchdog
 
         private DateTimeOffset? _gatewayDownSince;
 
-        /// <summary>The watchdog's loop lives on the shared periodic-job host (§3.8); the interval is re-read every tick. Exposed so tests drive the loop over FakeTimeProvider.</summary>
+        /// <summary>Runs on the shared periodic-job host (see docs/software-design.md §3.8); internal so tests drive the loop over FakeTimeProvider.</summary>
         internal PeriodicJobHost CreateJobHost() => new(
             "watchdog",
             () => TimeSpan.FromMinutes(CheckIntervalMinutes),
@@ -109,7 +102,7 @@ namespace HambotV2.Watchdog
 
         protected override Task ExecuteAsync(CancellationToken stoppingToken) => CreateJobHost().RunAsync(stoppingToken);
 
-        /// <summary>One pass over all conditions; exposed so tests drive the cadence with a fake time provider.</summary>
+        /// <summary>Exposed so tests drive the cadence with a fake time provider.</summary>
         public async Task CheckOnceAsync(CancellationToken cancellationToken = default)
         {
             DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -154,7 +147,6 @@ namespace HambotV2.Watchdog
 
             if (!ulong.TryParse(_configuration["Permissions:BotOwnerDiscordId"], out ulong ownerId))
             {
-                // Without a configured bot owner the alerts degrade to logs only.
                 return;
             }
 
@@ -169,8 +161,7 @@ namespace HambotV2.Watchdog
 
             try
             {
-                // Additionally posted to the configured channel when one is set;
-                // the publisher's rate limit and collapse apply, and it never throws.
+                // Also posted to the configured channel when one is set; the publisher rate-limits, collapses duplicates, and never throws.
                 await _publisher.PublishAsync(message);
             }
             catch (Exception ex)
@@ -193,8 +184,7 @@ namespace HambotV2.Watchdog
                 return false;
             }
 
-            // The threshold is measured from the first observation of the outage, so brief
-            // Discord.Net reconnect cycles do not alert.
+            // Measured from the first observation of the outage, so brief Discord.Net reconnect cycles do not alert.
             _gatewayDownSince ??= now;
             return now - _gatewayDownSince >= GatewayDownAlertInterval;
         }
@@ -241,17 +231,12 @@ namespace HambotV2.Watchdog
 
             if (status.LastRestoreTest is not { } test)
             {
-                // No test recorded yet. The sidecar seeds its status file across restarts and runs
-                // a test on its first pass, so this normally lasts seconds on a fresh volume; grant
-                // the same interval-plus-grace window measured from the sidecar's own last status
-                // update, so a sidecar restart or fresh deployment cannot trip a false alert.
+                // No test recorded yet: grant the interval-plus-grace window from the sidecar's own last status update, so a restart or fresh deployment cannot trip a false alert.
                 return _timeProvider.GetUtcNow() > status.UpdatedAt + TimeSpan.FromSeconds(intervalSeconds) + OverdueGraceInterval;
             }
 
             return _timeProvider.GetUtcNow() > test.Timestamp + TimeSpan.FromSeconds(intervalSeconds) + OverdueGraceInterval;
         }
-
-        // Configuration (defaults in code; overridable via Watchdog:* keys)
 
         private int CheckIntervalMinutes => ReadPositiveMinutes("Watchdog:CheckIntervalMinutes", DefaultCheckIntervalMinutes);
         private TimeSpan GatewayDownAlertInterval => TimeSpan.FromMinutes(ReadPositiveMinutes("Watchdog:GatewayDownAlertMinutes", DefaultGatewayDownAlertMinutes));
@@ -281,10 +266,8 @@ namespace HambotV2.Watchdog
 
             public Func<Task<bool>> Detect { get; }
 
-            /// <summary>True while the condition is currently detected as active.</summary>
             public bool Active { get; set; }
 
-            /// <summary>When the condition last alerted (drives the hourly re-alert cadence).</summary>
             public DateTimeOffset LastAlertUtc { get; set; }
         }
     }

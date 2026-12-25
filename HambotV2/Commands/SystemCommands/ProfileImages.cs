@@ -2,10 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace HambotV2.Commands.SystemCommands
 {
-    /// <summary>
-    /// Profile image validation: Discord accepts PNG, JPEG, and GIF up to 10 MB.
-    /// Content is verified by signature, not by the client-declared content type.
-    /// </summary>
+    /// <summary>Discord accepts PNG, JPEG, and GIF up to 10 MB; content is verified by signature, not by the client-declared content type.</summary>
     internal static class ProfileImages
     {
         public const int MaxImageBytes = 10 * 1024 * 1024;

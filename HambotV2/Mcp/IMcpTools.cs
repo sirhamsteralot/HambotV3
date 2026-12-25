@@ -2,13 +2,7 @@ using Discord;
 
 namespace HambotV2.Mcp
 {
-    /// <summary>
-    /// The MCP tool surface: thin wrappers over the existing components —
-    /// the shared client, the presence service, the scoped database reads, and the virtual
-    /// command invocation seam — so nothing re-implements command or data logic. Implementations
-    /// never throw: every call returns its outcome, failing calls as error results. Public
-    /// because the SDK-discovered tool wrappers live at this boundary; the implementation is internal.
-    /// </summary>
+    /// <summary>Thin wrappers over the existing components so nothing re-implements command or data logic. Implementations never throw: every call returns its outcome, failing calls as error results. Public because the SDK-discovered tool wrappers live at this boundary.</summary>
     public interface IMcpTools
     {
         McpToolResult BotStatus();

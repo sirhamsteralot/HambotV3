@@ -1,14 +1,7 @@
 namespace HambotV2.Watchdog
 {
     /// <summary>
-    /// The single component posting operator notifications to the configured channel:
-    /// watchdog alerts and recoveries, command execution failures, retry-exhausted
-    /// reminder deliveries, maintenance-mode entry/exit and restore outcomes, and its own delivery
-    /// failures (which additionally reach the bot owner by DM — the meta-failure the watchdog then
-    /// tracks as "notification channel unreachable"). Posts are rate-limited
-    /// (`Notifications:MaxPostsPerMinute`, default 5) with identical consecutive messages collapsed,
-    /// so an error storm cannot flood the channel; the overflow stays fully present in the logs.
-    /// Publishing never throws and never affects the originating feature.
+    /// The single component posting operator notifications to the configured channel (watchdog alerts, command failures, retry-exhausted reminder deliveries, maintenance events, and its own delivery failures, which additionally DM the bot owner); posts are rate-limited with identical consecutive messages collapsed, publishing never throws, and the overflow stays fully present in the logs.
     /// </summary>
     internal interface INotificationPublisher
     {
@@ -21,10 +14,8 @@ namespace HambotV2.Watchdog
 
     internal sealed class NotificationPublisher : INotificationPublisher
     {
-        /// <summary>The rate-limit window: at most <c>MaxPostsPerMinute</c> posts per rolling minute.</summary>
         private static readonly TimeSpan RateLimitWindow = TimeSpan.FromMinutes(1);
 
-        /// <summary>Default post cap per minute.</summary>
         internal const int DefaultMaxPostsPerMinute = 5;
 
         private readonly INotificationChannelStore _channelStore;
@@ -71,8 +62,7 @@ namespace HambotV2.Watchdog
 
                 if (!TryReservePostingSlot(message))
                 {
-                    // Either identical to the previous post (collapse) or over the per-minute cap —
-                    // both are the flood protection; the message is still in the logs.
+                    // Either identical to the previous post (collapse) or over the per-minute cap — the flood protection; the message is still in the logs.
                     return;
                 }
 
@@ -82,19 +72,13 @@ namespace HambotV2.Watchdog
             }
             catch (Exception ex)
             {
-                // A failed post is logged and never affects the originating feature; the
-                // meta-failure additionally reaches the bot owner by DM and the watchdog via
-                // ChannelDeliveryFailed.
+                // A failed post is logged and never affects the originating feature; the meta-failure additionally reaches the bot owner by DM and the watchdog via ChannelDeliveryFailed.
                 lock (_gate) _channelDeliveryFailed = true;
                 _logger.LogError(ex, "Failed to post operator notification: {Message}", message);
                 await TryNotifyOwnerOfDeliveryFailureAsync(message);
             }
         }
 
-        /// <summary>
-        /// Applies the flood protection: collapses a message identical to the previous post and
-        /// enforces the per-minute cap. Returns false when the post should not be sent.
-        /// </summary>
         private bool TryReservePostingSlot(string message)
         {
             int maxPostsPerMinute = ParseMaxPostsPerMinute();

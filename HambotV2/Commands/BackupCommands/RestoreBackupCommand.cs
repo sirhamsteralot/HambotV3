@@ -8,14 +8,7 @@ using Npgsql;
 namespace HambotV2.Commands.BackupCommands
 {
     /// <summary>
-    /// Restores a listed backup into the live database as a two-step, explicitly confirmed
-    /// operation: `!restorebackup &lt;name&gt;` warns that all current data will be replaced and demands the
-    /// `confirm` suffix; only `!restorebackup &lt;name&gt; confirm` executes. While the restore runs the
-    /// bot is in maintenance mode (other commands decline, scheduled deliveries defer), pooled
-    /// database connections are cleared, and afterwards the guild-settings cache is invalidated.
-    /// Bot-owner tier by default, usable in direct messages. The scripted procedure
-    /// (scripts/restore-backup.sh) remains the authoritative recovery path when the bot itself is
-    /// unavailable.
+    /// Restores a listed backup as a two-step, explicitly confirmed operation (<c>!restorebackup &lt;name&gt; confirm</c>); the bot is in maintenance mode during the restore, and scripts/restore-backup.sh remains the authoritative recovery path.
     /// </summary>
     internal sealed class RestoreBackupCommand : ICommand
     {
@@ -38,10 +31,7 @@ namespace HambotV2.Commands.BackupCommands
         public int DefaultPermissionTier => PermissionTier.BotOwner;
         public CommandCategory Category => CommandCategory.BackupsAndStability;
 
-        /// <summary>
-        /// Slash surface: the two-step confirmation stays free-form so
-        /// <c>&lt;name&gt; confirm</c> parses exactly as on the text surface.
-        /// </summary>
+        /// <summary>Slash surface: free-form so &lt;name&gt; confirm parses exactly as on the text surface.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand =>
             ApplicationCommandDeclaration.FreeForm("The backup name from the backups list, plus confirm on the confirming invocation");
 
@@ -67,7 +57,6 @@ namespace HambotV2.Commands.BackupCommands
                 return;
             }
 
-            // The explicit confirm step: the first invocation only warns.
             if (arguments.Get(1) is not { } secondArgument)
             {
                 await message.Channel.SendMessageAsync(
@@ -93,8 +82,7 @@ namespace HambotV2.Commands.BackupCommands
 
             try
             {
-                // The pipeline's pooled connections point at the database being replaced; clearing
-                // them lets pg_restore drop and recreate the objects.
+                // The pipeline's pooled connections point at the database being replaced; clearing them lets pg_restore drop and recreate the objects.
                 NpgsqlConnection.ClearAllPools();
 
                 await backupManager.RestoreBackupAsync(name);
@@ -120,8 +108,7 @@ namespace HambotV2.Commands.BackupCommands
 
         private async Task TryPublishAsync(string notification)
         {
-            // Notifications must never affect the restore; the publisher never throws by contract,
-            // but the restore must not depend on it.
+            // Notifications must never affect the restore; the publisher never throws by contract, but the restore must not depend on it.
             try
             {
                 if (_notificationPublisher is not null)

@@ -18,10 +18,7 @@ namespace BotTests
         private const ulong OtherGuildId = 6;
         private const ulong AuthorId = 200;
 
-        /// <summary>
-        /// Runs a quote command against an isolated in-memory database and records the bot's
-        /// replies. Guild messages belong to <see cref="GuildId"/> (or the given guild).
-        /// </summary>
+        /// <summary>Runs a quote command against an isolated in-memory database and records the bot's replies.</summary>
         private sealed class QuoteHarness
         {
             public DatabaseContext Database { get; } = DiscordTestDoubles.CreateDatabase();
@@ -93,8 +90,7 @@ namespace BotTests
             CollectionAssert.AreEqual(new List<string> { "Removed quote #1" }, await harness.Execute(remove, "!removequote 1"));
             CollectionAssert.AreEqual(new[] { 0, 2 }, harness.Database.Quotes.OrderBy(item => item.Number).Select(item => item.Number).ToList());
 
-            // ...and removing the highest-numbered quote lets the next added quote reuse that
-            // top number (the assignment always follows the current maximum).
+            // ...and removing the highest-numbered quote lets the next added quote reuse that top number (the assignment always follows the current maximum).
             await harness.Execute(quote, "!quote four");
             CollectionAssert.AreEqual(new List<string> { "Removed quote #3" }, await harness.Execute(remove, "!removequote 3"));
             CollectionAssert.AreEqual(new List<string> { "Added quote #3" }, await harness.Execute(quote, "!quote fresh"));
@@ -237,8 +233,7 @@ namespace BotTests
             harness.Database.Quotes.Add(new DatabaseContext.Quote { GuildId = GuildId, Number = 0, Text = new string('c', 2000) });
             harness.Database.SaveChanges();
 
-            // The stored text plus its number prefix exceeds Discord's message limit, so the
-            // reply is trimmed to fit — the fetch never fails and the stored text stays intact.
+            // The stored text plus its number prefix exceeds Discord's message limit, so the reply is trimmed to fit — the fetch never fails and the stored text stays intact.
             var replies = await harness.Execute(new QuoteCommand(), "!quote 0");
 
             Assert.AreEqual(1, replies.Count);
@@ -413,8 +408,7 @@ namespace BotTests
                 harness.Database.Quotes.Add(new DatabaseContext.Quote { GuildId = GuildId, Number = number, Text = $"{new string('x', 240)} common {number}" });
             harness.Database.SaveChanges();
 
-            // Ten matches at ~250 chars exceed Discord's message limit; the reply is trimmed
-            // instead of failing delivery.
+            // Ten matches at ~250 chars exceed Discord's message limit; the reply is trimmed instead of failing delivery.
             var replies = await harness.Execute(Search(), "!searchquotes common");
 
             Assert.AreEqual(1, replies.Count);
@@ -561,8 +555,7 @@ namespace BotTests
             await harness.Execute(new QuoteCommand(), "!quote one");
             var importTimestamp = new DateTimeOffset(2026, 2, 3, 4, 5, 6, TimeSpan.Zero);
 
-            // The old bot's file shape, including its savingRequired field (ignored) and an
-            // entry without a date (falls back to the import message's timestamp).
+            // The old bot's file shape, including its savingRequired field (ignored) and an entry without a date (falls back to the import message's timestamp).
             var downloader = new FakeAttachmentDownloader
             {
                 Content = "{\"quotes\":[{\"quote\":\"legacy a\",\"date\":\"2020-05-06T07:08:09Z\"},{\"quote\":\"legacy b\"}],\"savingRequired\":false}"
@@ -587,7 +580,6 @@ namespace BotTests
         [TestMethod]
         public async Task Import_Failures_Produce_In_Channel_Errors_And_Store_Nothing()
         {
-            // (name, attachment, downloader, expected fragment) — each failure path must reply
             var cases = new (string Name, IAttachment? Attachment, FakeAttachmentDownloader Downloader, string Expected)[]
             {
                 ("no attachment", null, new FakeAttachmentDownloader { Content = "{\"quotes\":[{\"quote\":\"a\"}]}" }, "Attach the old bot's quoteSettings.json"),

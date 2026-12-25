@@ -4,15 +4,10 @@ using HambotV2.Connections;
 namespace HambotV2.Commands.ResponseCommands
 {
     /// <summary>
-    /// Creates a custom response of the invoking guild, or updates an existing one's content
-    ///; moderator by default, declining in direct messages. Names follow 
-    /// and may not collide with a registered built-in. Content is text only:
-    /// invocations carrying file or image attachments are rejected and nothing is stored — links
-    /// in the content are ordinary text and are stored verbatim.
+    /// Creates or updates a guild's custom response; content is text only (attachments are rejected, links stored verbatim) and names may not collide with a built-in command.
     /// </summary>
     internal class AddResponseCommand : ICommand
     {
-        /// <summary>Maximum response content length.</summary>
         internal const int MaxContentLength = 1000;
 
         private readonly ICommandService _commandService;
@@ -30,15 +25,13 @@ namespace HambotV2.Commands.ResponseCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Responses are per-guild state; the DM scope has no guild to define them in.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server state and is only available in servers");
                 return;
             }
 
-            // Text-only content: the whole invocation is rejected before anything is validated
-            // or stored, so an attachment can never sneak a file into a response.
+            // Text-only content: the whole invocation is rejected before anything is validated or stored, so an attachment can never sneak a file into a response.
             if (message.Attachments.Count > 0)
             {
                 await message.Channel.SendMessageAsync("Custom responses are text only — remove the file attachment and put a link in the content instead");
@@ -59,8 +52,7 @@ namespace HambotV2.Commands.ResponseCommands
                 return;
             }
 
-            // Built-in commands always win dispatch, so their names are reserved up front —
-            // including built-ins added later, since dispatch consults the registry first regardless.
+            // Built-in commands always win dispatch, so their names are reserved up front — including built-ins added later (dispatch consults the registry first regardless).
             if (_commandService.Commands.ContainsKey(name))
             {
                 await message.Channel.SendMessageAsync($"'{name}' is the name of a built-in command and cannot be used for a response");
@@ -97,8 +89,7 @@ namespace HambotV2.Commands.ResponseCommands
                 return;
             }
 
-            // Create-or-update: an existing name updates the content and the
-            // modification fields; created/updated timestamps keep the original creation time.
+            // Update path: the content and modification fields change, but CreatedAt keeps the original creation time.
             response.Content = content;
             response.LastModifiedByDiscordId = message.Author.Id;
             response.UpdatedAt = message.Timestamp.UtcDateTime;

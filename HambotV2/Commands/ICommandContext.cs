@@ -9,14 +9,9 @@ namespace HambotV2.Commands
         /// <summary>The tier overrides applying to the current message (guild owner, bot owner).</summary>
         TierOverrides Overrides { get; }
 
-        /// <summary>
-        /// The guild the message was sent in; all persisted state is scoped to it.
-        /// Null in direct messages: the DM scope applies (owner-tier user, built-in default
-        /// command tiers) and guild-state commands must refuse.
-        /// </summary>
+        /// <summary>The guild the message was sent in; all persisted state is scoped to it. Null in direct messages: the DM scope applies (owner-tier user, built-in default command tiers) and guild-state commands must refuse.</summary>
         ulong? GuildId { get; }
 
-        /// <summary>True when the message arrived as a direct message (GuildId is null).</summary>
         bool IsDirectMessage { get; }
 
         /// <summary>The effective command identifier: the guild's override or, in direct messages, the global default.</summary>
@@ -25,10 +20,7 @@ namespace HambotV2.Commands
         /// <summary>Guild-scoped settings resolution; commands use it to write guild settings with cache invalidation.</summary>
         IGuildSettingsService GuildSettings { get; }
 
-        /// <summary>
-        /// The user's effective permission tier in this guild: the stored database tier, raised by the
-        /// tier overrides (guild owner at owner tier, bot owner at bot owner tier).
-        /// </summary>
+        /// <summary>The user's effective permission tier in this guild: the stored database tier, raised by the tier overrides (guild owner at owner tier, bot owner at bot owner tier).</summary>
         int GetUserEffectiveTier(ulong userDiscordId);
     }
 }

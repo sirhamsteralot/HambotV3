@@ -5,18 +5,13 @@ namespace HambotV2.Maintenance
         /// <summary>True while a backup restore is replacing the live database: commands decline, scheduled deliveries defer.</summary>
         bool IsActive { get; }
 
-        /// <summary>Activates maintenance mode (the restore command).</summary>
         void Enter();
 
-        /// <summary>Ends maintenance mode (the restore command).</summary>
         void Exit();
     }
 
     /// <summary>
-    /// The singleton maintenance-mode flag, set around an in-bot backup restore. While
-    /// active the command pipeline replies with a maintenance notice (except the restore command
-    /// itself) and the scheduled delivery engine skips its passes entirely, so a restore can
-    /// never exhaust a reminder's retry budget and mark it failed.
+    /// Set around an in-bot backup restore; while active the pipeline replies with a maintenance notice and scheduled deliveries skip their passes, so a restore never exhausts a reminder's retry budget.
     /// </summary>
     internal sealed class MaintenanceMode : IMaintenanceMode
     {

@@ -6,9 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HambotV2.Commands.SystemCommands
 {
     /// <summary>
-    /// Lists this guild's current bot bans: user, lifetime (permanent, or the absolute expiry
-    /// and remaining time), and banned-by — soonest expiry first, permanent last. Expired
-    /// records are lifted on sight (the same lazy cleanup the pipeline enforces).
+    /// Lists this guild's current bot bans, soonest expiry first, permanent last; expired records are lifted on sight (the same lazy cleanup the pipeline enforces).
     /// </summary>
     internal class BanListCommand : ICommand
     {
@@ -20,7 +18,6 @@ namespace HambotV2.Commands.SystemCommands
         public int DefaultPermissionTier => PermissionTier.Moderator;
         public CommandCategory Category => CommandCategory.Moderation;
 
-        /// <summary>Slash surface: no arguments.</summary>
         public ApplicationCommandDeclaration? ApplicationCommand => ApplicationCommandDeclaration.NoArguments;
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)

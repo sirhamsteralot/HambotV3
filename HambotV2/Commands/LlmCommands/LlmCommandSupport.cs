@@ -2,7 +2,6 @@ using HambotV2.Llm;
 
 namespace HambotV2.Commands.LlmCommands
 {
-    /// <summary>Shared bits of the LLM commands: the not-configured reply and surface parsing/labels.</summary>
     internal static class LlmCommandSupport
     {
         public const string NotConfigured = "LLM features are not configured on this installation.";
@@ -33,11 +32,7 @@ namespace HambotV2.Commands.LlmCommands
             _ => "Bio"
         };
 
-        /// <summary>
-        /// Parses the comma-separated keyword list of the keyword add/remove commands: entries are
-        /// trimmed and lowercased, empty entries and duplicates dropped. Null when nothing remains.
-        /// Commas separate entries, so a keyword cannot contain a comma; multi-word keywords are fine.
-        /// </summary>
+        /// <summary>Parses the comma-separated keyword list of the keyword add/remove commands: entries are trimmed and lowercased, empty entries and duplicates dropped, null when nothing remains; commas separate entries, so a keyword cannot contain a comma, and multi-word keywords are fine.</summary>
         public static List<string>? ParseKeywordList(string? joined)
         {
             if (joined is null)

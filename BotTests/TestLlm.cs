@@ -196,8 +196,7 @@ namespace BotTests
         [TestMethod]
         public void Prompt_Never_Contains_The_Previous_Presence_Or_Bio()
         {
-            // FR-169: the previous surface text is not a prompt input — feeding it makes the
-            // model reproduce it, so the surface would never change after an update.
+            // The previous surface text is not a prompt input — feeding it makes the model reproduce it, so the surface would never change after an update.
             var builder = new LlmPromptBuilder();
 
             foreach (LlmSurface surface in new[] { LlmSurface.Presence, LlmSurface.Bio })
@@ -359,9 +358,7 @@ namespace BotTests
         [TestMethod]
         public void Gate_Resolves_From_Di_Without_A_Registered_Client()
         {
-            // Mirrors Program.cs: ILlmClient is registered only when an API key is configured.
-            // With no key the gate must still activate (null client => inactive) instead of
-            // crashing host startup with an unresolvable ILlmClient.
+            // Mirrors Program.cs: ILlmClient is registered only when an API key is configured, so with no key the gate must still activate (null client) instead of crashing host startup.
             LlmSettings settings = LlmSettings.FromConfiguration(Config(new Dictionary<string, string?>()));
             var services = new ServiceCollection();
             services.AddSingleton(TimeProvider.System);
@@ -494,7 +491,7 @@ namespace BotTests
             Assert.AreEqual(1, client.Calls.Count);
             StringAssert.Contains(client.Calls[0][0].Content, LlmPersona.DefaultSeed, "prompt carries the shipped persona by default");
             Assert.IsFalse(client.Calls[0].Any(m => m.Content.Contains("old text")),
-                "the previous activity text is never sent to the model (FR-169) — only its type is reused");
+                "the previous activity text is never sent to the model — only its type is reused");
         }
 
         [TestMethod]

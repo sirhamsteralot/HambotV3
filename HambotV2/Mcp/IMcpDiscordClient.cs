@@ -19,11 +19,7 @@ namespace HambotV2.Mcp
     /// <summary>One member search result, as reported by the <c>search_users</c> tool.</summary>
     internal sealed record DiscordUserSummary(ulong Id, string Username, string? DisplayName, string? Nickname);
 
-    /// <summary>
-    /// The narrow Discord surface the MCP tools need: the bot's own user, the guild cache,
-    /// the member reads/searches, and the REST reads/sends — a seam over the shared client so
-    /// the tools are unit-testable without a live Discord connection.
-    /// </summary>
+    /// <summary>The narrow Discord surface the MCP tools need (own user, guild cache, member reads/searches, REST reads/sends) — a seam over the shared client so the tools are unit-testable without a live Discord connection.</summary>
     internal interface IMcpDiscordClient
     {
         /// <summary>The bot's own user; null while the gateway connection is still starting.</summary>
@@ -53,7 +49,6 @@ namespace HambotV2.Mcp
         Task<bool> TrySendMessageAsync(ulong channelId, string text);
     }
 
-    /// <summary>Production surface over the shared <see cref="DiscordSocketClient"/>: the guild cache plus REST reads/sends.</summary>
     internal sealed class DiscordSocketMcpClient : IMcpDiscordClient
     {
         private readonly DiscordSocketClient _client;

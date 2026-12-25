@@ -7,11 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
     /// <summary>
-    /// Tracks an emoji for the reaction highscores: <c>reactiontrack &lt;emoji&gt;</c> starts tracking a new emoji;
-    /// <c>reactiontrack &lt;emoji&gt; &lt;alias&gt;</c> groups a second emoji under a tracked one, so reactions with
-    /// either count on the same board entry. A custom emoji may belong to another server (nitro users can use
-    /// those) — only the mention format is validated. Groups are capped at <c>MaxTrackedEmojisPerGuild</c>,
-    /// aliases per group at the same cap. Admin tier, guild-only. Every change re-renders the permanent board post.
+    /// A custom emoji may belong to another server (nitro users can use those) — only the mention format is validated; every change re-renders the permanent board post.
     /// </summary>
     internal sealed class ReactionTrackCommand : ICommand
     {

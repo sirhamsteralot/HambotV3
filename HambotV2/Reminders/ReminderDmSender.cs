@@ -5,10 +5,7 @@ using HambotV2.Scheduling;
 namespace HambotV2.Reminders
 {
     /// <summary>
-    /// Delivers reminder DMs through the shared gateway client. The gateway's user cache may not
-    /// know the owner (e.g. right after a restart, before they have spoken again), so the REST
-    /// client serves as the fallback; a user resolvable through neither is a delivery failure
-    /// handled by the engine's bounded retry.
+    /// The gateway's user cache may not know the owner (e.g. right after a restart, before they have spoken again), so the REST client serves as the fallback; a user resolvable through neither is a delivery failure handled by the engine's bounded retry.
     /// </summary>
     internal sealed class ReminderDmSender : IScheduledMessageSender<ScheduledReminderMessage>
     {

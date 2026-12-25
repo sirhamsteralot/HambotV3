@@ -191,8 +191,7 @@ namespace BotTests
 
             CollectionAssert.AreEqual(new[] { 0, 1, 2 }, harness.Database.Reminders.OrderBy(reminder => reminder.Number).Select(reminder => reminder.Number).ToList());
 
-            // Cancelling the highest-numbered reminder frees its number for the next one;
-            // the remaining ones keep their numbers.
+            // Cancelling the highest-numbered reminder frees its number for the next one; the remaining ones keep their numbers.
             await harness.Execute(cancel, "!cancelreminder 2");
             await harness.Execute(remindMe, "!remindme 10m four");
 
@@ -220,7 +219,6 @@ namespace BotTests
             Assert.AreEqual(RemindMeCommand.MaxPendingReminders, harness.Database.Reminders.Count(reminder => reminder.OwnerDiscordId == AuthorId));
             Assert.AreEqual(1, harness.Database.Reminders.Count(reminder => reminder.OwnerDiscordId == OtherUserId));
 
-            // Cancelling frees a slot.
             await harness.Execute(cancel, "!cancelreminder 0");
             List<string> accepted = await harness.Execute(remindMe, "!remindme 10m after cancel");
             StringAssert.Contains(accepted.Single(), "Reminder #");
@@ -558,10 +556,9 @@ namespace BotTests
                 .Build();
         }
 
-        /// <summary>/// The delivery engine over a shared in-memory store: the real wake-up signal and reminder
-        /// source, a fake clock, and a DM-sender double that records deliveries (and optionally
-        /// simulates closed DMs for one owner).
-        ///</summary>
+        /// <summary>
+        /// The delivery engine over a shared in-memory store: the real wake-up signal and reminder source, a fake clock, and a DM-sender double that records deliveries (optionally simulating closed DMs for one owner).
+        /// </summary>
         private sealed class DeliveryHarness : IDisposable
         {
             public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
@@ -666,10 +663,9 @@ namespace BotTests
             }
         }
 
-        /// <summary>/// Polls until the condition holds. Between polls the fake clock is nudged forward one
-        /// second so timer-chained waits (the fallback poll, the retry backoff) keep making
-        /// progress even while the loop is between awaits on the thread pool.
-        ///</summary>
+        /// <summary>
+        /// Polls until the condition holds, nudging the fake clock forward one second between polls so timer-chained waits (the fallback poll, the retry backoff) keep making progress.
+        /// </summary>
         private static async Task WaitUntilAsync(Func<bool> condition, FakeTimeProvider time, int timeoutMilliseconds = 10_000)
         {
             for (int attempt = 0; attempt < timeoutMilliseconds / 25 && !condition(); attempt++)
@@ -698,8 +694,7 @@ namespace BotTests
             Assert.AreEqual(0, harness.DeliveredMessages.Count, "A reminder must not be delivered before its due time");
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
-            // The engine records the delivery (removing the row) only after the send, so the
-            // wait must cover both: sending alone would observe the pre-recording gap.
+            // The engine records the delivery (removing the row) only after the send, so the wait must cover both: sending alone would observe the pre-recording gap.
             await WaitUntilAsync(() =>
                 ContainsMessage(harness.DeliveredMessages, "water the plants")
                 && harness.CreateDatabase().Reminders.Count() == 1,
@@ -725,8 +720,7 @@ namespace BotTests
             Assert.AreEqual(0, harness.DeliveredMessages.Count, "The earlier reminder must not be delivered before its due time");
 
             harness.Time.Advance(TimeSpan.FromSeconds(1));
-            // The engine records the delivery (removing the row) only after the send, so the
-            // wait must cover both: sending alone would observe the pre-recording gap.
+            // The engine records the delivery (removing the row) only after the send, so the wait must cover both: sending alone would observe the pre-recording gap.
             await WaitUntilAsync(() =>
                 ContainsMessage(harness.DeliveredMessages, "quick reminder")
                 && harness.CreateDatabase().Reminders.Count() == 1,
@@ -751,8 +745,7 @@ namespace BotTests
             await harness.SeedReminderAsync(AuthorId, 0, "missed while offline", TimeSpan.FromMinutes(-30));
             await harness.StartAsync();
 
-            // The engine records the delivery (removing the row) only after the send, so the
-            // wait must cover both: sending alone would observe the pre-recording gap.
+            // The engine records the delivery (removing the row) only after the send, so the wait must cover both: sending alone would observe the pre-recording gap.
             await WaitUntilAsync(() =>
                 ContainsMessage(harness.DeliveredMessages, "missed while offline")
                 && harness.CreateDatabase().Reminders.Count() == 0,
@@ -799,8 +792,7 @@ namespace BotTests
 
             await harness.Execute(remindMe, "!remindme 1m wake up");
             harness.Time.Advance(TimeSpan.FromMinutes(1));
-            // The engine records the delivery (removing the row) only after the send, so the
-            // wait must cover both: sending alone would observe the pre-recording gap.
+            // The engine records the delivery (removing the row) only after the send, so the wait must cover both: sending alone would observe the pre-recording gap.
             await WaitUntilAsync(() =>
                 ContainsMessage(harness.DeliveredMessages, "wake up")
                 && harness.CreateDatabase().Reminders.Count() == 0,
@@ -831,7 +823,6 @@ namespace BotTests
             Assert.IsTrue(nextDue > harness.Time.GetUtcNow(), "The next occurrence is in the future again");
             Assert.AreEqual(1, harness.DeliveredMessages.Count(entry => entry.Message == "water the plants"), "Exactly one delivery so far");
 
-            // Second occurrence: the clock reaches the re-scheduled due time.
             harness.Time.Advance(nextDue - harness.Time.GetUtcNow());
             await WaitUntilAsync(() => harness.DeliveredMessages.Count(entry => entry.Message == "water the plants") == 2, harness.Time);
 
@@ -845,8 +836,7 @@ namespace BotTests
         {
             using var harness = new DeliveryHarness();
 
-            // A recurring reminder that came due long ago while the bot was down: overdue by
-            // three intervals, it must be delivered once and shifted, not three times.
+            // A recurring reminder that came due long ago while the bot was down: overdue by three intervals, it must be delivered once and shifted, not three times.
             await harness.SeedReminderAsync(AuthorId, 0, "medication", TimeSpan.FromMinutes(-30), TimeSpan.FromMinutes(10));
             await harness.StartAsync();
 

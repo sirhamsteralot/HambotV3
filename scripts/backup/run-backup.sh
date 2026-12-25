@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# HambotV2 backup sidecar loop (FR-81–FR-85, FR-100–FR-101; design §5.2).
+# HambotV2 backup sidecar loop (design §5.2).
 #
 # Runs as a dedicated compose service next to the bot, so the database is backed
-# up on schedule even while the bot container is stopped, restarting, or failing
-# (FR-84). Each pass:
+# up on schedule even while the bot container is stopped, restarting, or failing. Each pass:
 #
 #   1. pg_dump -Fc into the shared /backups volume, timestamped.
-#   2. Validate the dump (FR-100): pg_restore --list must succeed and the file
+#   2. Validate the dump: pg_restore --list must succeed and the file
 #      must reach the minimum size floor. An invalid dump is logged, deleted, and
 #      counts for nothing — no retention, no offsite push, and a watchdog alert
 #      (the bot reads the status file this loop writes).
@@ -14,15 +13,15 @@
 #      only after the new dump exists and is validated, so a failed dump never
 #      deletes good backups.
 #   4. Push the new dump offsite via rclone when BACKUP_RCLONE_REMOTE is
-#      configured (FR-82). A failed push is logged and otherwise harmless.
-#   5. On BACKUP_TEST_INTERVAL (default monthly), prove restorability (FR-101):
+#      configured. A failed push is logged and otherwise harmless.
+#   5. On BACKUP_TEST_INTERVAL (default monthly), prove restorability:
 #      restore the newest dump into a scratch database, verify the expected
 #      tables, drop the scratch database, record the outcome.
 #   6. Write backups/.backup-status — the single status file the bot's !health
 #      command and watchdog consume (§3.13).
 #
 # All configuration comes from environment (compose passes it from the gitignored
-# .env); credentials never live in this file or the image (FR-85).
+# .env); credentials never live in this file or the image.
 
 set -euo pipefail
 
@@ -86,7 +85,7 @@ newest_dump() {
     ls -1t "$BACKUP_DIR"/$DUMP_GLOB 2>/dev/null | head -1 || true
 }
 
-# FR-100: a dump counts only when its restore catalog lists and it reaches the size floor.
+# A dump counts only when its restore catalog lists and it reaches the size floor.
 validate_dump() {
     local file="$1" size
     size=$(stat -c%s "$file")
@@ -101,7 +100,7 @@ validate_dump() {
     return 0
 }
 
-# FR-81: prune only after a good dump, keeping the most recent BACKUP_RETENTION dumps.
+# Prune only after a good dump, keeping the most recent BACKUP_RETENTION dumps.
 prune_old_dumps() {
     ls -1t "$BACKUP_DIR"/$DUMP_GLOB 2>/dev/null | tail -n +$((BACKUP_RETENTION + 1)) | while read -r file; do
         log "Pruning old backup: $file"
@@ -109,7 +108,7 @@ prune_old_dumps() {
     done || true
 }
 
-# FR-82: optional offsite push; a failure is logged and otherwise harmless.
+# Optional offsite push; a failure is logged and otherwise harmless.
 push_offsite() {
     local file="$1"
     if [ -z "$BACKUP_RCLONE_REMOTE" ]; then
@@ -120,7 +119,7 @@ push_offsite() {
     if rclone copy "$file" "$BACKUP_RCLONE_REMOTE"; then
         log "Offsite push succeeded: $(basename "$file") -> $BACKUP_RCLONE_REMOTE"
     else
-        log "WARNING: offsite push failed for $(basename "$file") — the local dump, its retention, and the bot are unaffected (FR-82)."
+        log "WARNING: offsite push failed for $(basename "$file") — the local dump, its retention, and the bot are unaffected."
     fi
 }
 
@@ -159,7 +158,7 @@ backup_once() {
     return 0
 }
 
-# FR-101: prove restorability against a scratch database; the live database is never
+# Prove restorability against a scratch database; the live database is never
 # touched. The expected tables come from the dump's own restore catalog, so the check
 # always matches the schema of whatever was actually dumped: no hardcoded list to keep
 # in sync across migrations, and no race with the bot applying them at startup (a

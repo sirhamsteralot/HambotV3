@@ -7,11 +7,7 @@ using Npgsql;
 
 namespace HambotV2.Watchdog
 {
-    /// <summary>
-    /// One capture of the bot's operational state: everything the `!health` report shows.
-    /// The string fields are pre-formatted so the command stays a pure formatter, and unit tests
-    /// assert the fields against a fake provider.
-    /// </summary>
+    /// <summary>One capture of the bot's operational state — everything `!health` shows; the string fields are pre-formatted so the command stays a pure formatter.</summary>
     internal sealed record HealthSnapshot
     {
         public required string Version { get; init; }
@@ -24,15 +20,10 @@ namespace HambotV2.Watchdog
         public required string NotificationChannel { get; init; }
         public required string Mcp { get; init; }
 
-        /// <summary>LLM state; defaults to "not configured" when no gate is registered (tests).</summary>
         public string Llm { get; init; } = "not configured";
     }
 
-    /// <summary>
-    /// Aggregates the health snapshot from the existing components — nothing is re-probed
-    /// ad hoc by the command. Two consumers share it: `!health` and (indirectly, via the
-    /// same status file) the watchdog.
-    /// </summary>
+    /// <summary>Aggregates the snapshot from the existing components — the command re-probes nothing; consumed by `!health` and (via the same status file) the watchdog.</summary>
     internal interface IHealthSnapshotProvider
     {
         Task<HealthSnapshot> CaptureAsync(CancellationToken cancellationToken = default);
@@ -73,8 +64,6 @@ namespace HambotV2.Watchdog
 
         public async Task<HealthSnapshot> CaptureAsync(CancellationToken cancellationToken = default)
         {
-            // The report shows only what is actually running today; dormant surfaces are
-            // omitted until they land.
             return new HealthSnapshot
             {
                 Version = BotVersion.Current,
@@ -90,7 +79,6 @@ namespace HambotV2.Watchdog
             };
         }
 
-        /// <summary>A cheap reachability probe; details of a failure go to the log, not the report.</summary>
         private async Task<string> ProbeDatabaseAsync(CancellationToken cancellationToken)
         {
             try
@@ -101,8 +89,7 @@ namespace HambotV2.Watchdog
             }
             catch (Exception)
             {
-                // The report names the state, not the exception details; the watchdog
-                // covers database trouble through its other conditions.
+                // The report names the state, not exception details; the watchdog covers database trouble through its other conditions.
                 return "unreachable";
             }
         }

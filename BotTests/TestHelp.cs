@@ -348,7 +348,6 @@ namespace BotTests
                 Assert.IsFalse(HelpPagination.TryGetTargetPage(foreign, out _, out _), $"Foreign custom id '{foreign}' must not parse as a help button");
         }
 
-        /// <summary>Moq double of one pagination button click, wired for the click-handling tests.</summary>
         private static IPaginationButton CreateButtonClick(ulong clickerId, string customId, out Mock<IPaginationButton> button)
         {
             var user = new Mock<IUser>();

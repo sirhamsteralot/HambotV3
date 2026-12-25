@@ -4,12 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands.QuoteCommands
 {
-    /// <summary>
-    /// Quote recall and quoting in one command: no arguments fetch a random quote
-    /// of the invoking guild, a number argument fetches that exact quote, and any other argument
-    /// is added as a new quote — quoting is a single, immediate action. Quote text is capped at
-    /// 2000 characters (Discord's message limit), and replies trim to that limit when needed.
-    /// </summary>
+    /// <summary>Quote recall and quoting in one command: no arguments fetch a random quote of the invoking guild, a number argument fetches that exact quote, and any other argument is added as a new quote; quote text is capped at 2000 characters (Discord's message limit), and replies trim to that limit when needed.</summary>
     internal class QuoteCommand : ICommand
     {
         /// <summary>Maximum quote text length: Discord's own message limit, so every quote fits a reply.</summary>
@@ -23,7 +18,6 @@ namespace HambotV2.Commands.QuoteCommands
 
         public async Task ExecuteCommand(IMessage message, ICommandContext context)
         {
-            // Quotes are per-guild state; the DM scope has no guild to act on.
             if (context.GuildId is not ulong guildId)
             {
                 await message.Channel.SendMessageAsync("This command manages per-server state and is only available in servers");
@@ -38,9 +32,7 @@ namespace HambotV2.Commands.QuoteCommands
                 return;
             }
 
-            // An argument that parses as a number in long range selects that quote;
-            // anything else — including numeric-looking values beyond long range — is quote text
-            // to add.
+            // An argument that parses as a number in long range selects that quote; anything else — including numeric-looking values beyond long range — is quote text to add.
             if (long.TryParse(arguments.Get(0), out long number))
             {
                 await SendQuoteByNumber(message, context, guildId, number);
@@ -56,11 +48,7 @@ namespace HambotV2.Commands.QuoteCommands
             return $"#{quote.Number}: {quote.Text}";
         }
 
-        /// <summary>
-        /// Sends a quote reply trimmed to Discord's message limit when needed: a maximal quote
-        /// plus its number prefix (or a long search result page) would otherwise exceed the cap
-        /// and fail delivery. The stored text is never modified — only the reply is trimmed.
-        /// </summary>
+        /// <summary>Sends a quote reply trimmed to Discord's message limit when needed: a maximal quote plus its number prefix (or a long search result page) would otherwise exceed the cap and fail delivery; the stored text is never modified — only the reply is trimmed.</summary>
         internal static async Task SendFittedAsync(IMessage message, string reply, MessageComponent? components = null)
         {
             await message.Channel.SendMessageAsync(TrimToMessageLimit(reply), components: components);
@@ -74,11 +62,7 @@ namespace HambotV2.Commands.QuoteCommands
                 : reply;
         }
 
-        /// <summary>
-        /// The guild's random quote — the shared fetch behind <c>!quote</c> and the quote of the
-        /// day: one count query plus one offset fetch, provider-agnostic, so the InMemory test
-        /// provider exercises the same path as Npgsql. Null when the guild has no quotes.
-        /// </summary>
+        /// <summary>The guild's random quote — the shared fetch behind <c>!quote</c> and the quote of the day: one count query plus one offset fetch, provider-agnostic, so the InMemory test provider exercises the same path as Npgsql; null when the guild has no quotes.</summary>
         internal static async Task<DatabaseContext.Quote?> GetRandomQuoteAsync(IDatabaseContext database, ulong guildId)
         {
             int count = await database.Quotes.CountAsync(quote => quote.GuildId == guildId);
@@ -128,10 +112,7 @@ namespace HambotV2.Commands.QuoteCommands
                 await message.Channel.SendMessageAsync($"The quote text must be at most {MaxTextLength} characters long");
                 return;
             }
-            // Sequential per-guild numbering, 0-based like the old bot's index list: the
-            // first quote is #0, each next one greater than the guild's current maximum — so
-            // removing the highest-numbered quote lets the next one reuse that top number, and
-            // removal never renumbers anything.
+            // Sequential per-guild numbering, 0-based like the old bot's index list: the first quote is #0, each next one greater than the guild's current maximum — so removing the highest-numbered quote lets the next one reuse that top number, and removal never renumbers anything.
             int nextNumber = (await context.DbContext.Quotes
                 .Where(item => item.GuildId == guildId)
                 .MaxAsync(item => (int?)item.Number) ?? -1) + 1;

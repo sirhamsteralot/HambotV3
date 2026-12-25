@@ -4,11 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace HambotV2.Connections
 {
     /// <summary>
-    /// The <see cref="IPresenceService"/> implementation: the single path for
-    /// activity, bio, avatar, and banner changes over the gateway. All applies run under one
-    /// single-flight lock — the last request wins; requests before the gateway is ready
-    /// are recorded and applied on its Ready event together with the startup configuration;
-    /// apply failures are logged and returned as false, never thrown.
+    /// The single path for activity, bio, avatar, and banner changes over the gateway: all applies run under one single-flight lock (last request wins), pre-Ready requests are applied on the Ready event, and failures are logged and returned as false, never thrown.
     /// </summary>
     internal sealed class PresenceService : IPresenceService
     {
@@ -17,9 +13,7 @@ namespace HambotV2.Connections
         private readonly SemaphoreSlim _updateLock = new(1, 1);
 
         /// <summary>
-        /// The desired state, swapped atomically so the Current* properties are consistent
-        /// lock-free reads. The managed flags distinguish "explicitly set or cleared" from
-        /// "never managed": an unmanaged field is left untouched at startup.
+        /// The desired state, swapped atomically for consistent lock-free reads; the managed flags distinguish "explicitly set or cleared" from "never managed" (an unmanaged field is left untouched at startup).
         /// </summary>
         private ProfileState _state = new(null, null, null, null, false, false, false, false);
 
@@ -172,9 +166,7 @@ namespace HambotV2.Connections
         }
 
         /// <summary>
-        /// The Ready flush: the startup configuration and anything requested before the gateway
-        /// was ready are applied under the same lock, so the flush cannot interleave with a
-        /// concurrent runtime request.
+        /// The Ready flush: the startup configuration and anything requested before the gateway was ready are applied under the same lock, so the flush cannot interleave with a concurrent runtime request.
         /// </summary>
         private async Task OnGatewayReadyAsync()
         {

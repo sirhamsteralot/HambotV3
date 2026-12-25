@@ -14,20 +14,8 @@ using Microsoft.EntityFrameworkCore;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// Phase B chat participation (§3.21, FR-170–FR-182): in opted-in guilds the bot occasionally
-    /// joins the conversation. Own <see cref="Attach"/> on <c>MessageReceived</c> feeds the
-    /// per-(guild, channel) activity counters and evaluates the message trigger (@/name mention,
-    /// reply-to-bot, keyword); a periodic job on the shared <see cref="PeriodicJobHost"/> scans
-    /// active channels of opted-in guilds. A candidate passes the per-guild hard bounds, then one
-    /// uniform probability roll (base by kind × activity × boosts, capped); a passed candidate runs
-    /// once, serialized per guild: gate (feature name <c>chat</c>) → prompt builder (guild persona +
-    /// fixed participation block, context as an untrusted data-marked region) → client → output
-    /// validation → plain channel message with <see cref="AllowedMentions.None"/>. Any failure
-    /// posts nothing, logs without content, and is never retried. The probability/bound knobs resolve
-    /// per guild on every evaluation — the configured <c>Llm:Chat:*</c> defaults with the guild's
-    /// <see cref="DatabaseContext.GuildLlmChatSetting"/> override rows and daily-cap override layered
-    /// on — so runtime changes apply from the next message, no restart. The counters and bounds state
-    /// is in-memory: a restart resets it. Without an API key the service stays inactive.
+    /// LLM chat participation in opted-in guilds: probabilistic triggers under per-guild bounds,
+    /// serialized runs, in-memory state (a restart resets it). See docs/software-design.md §3.21.
     /// </summary>
     internal sealed class ChatParticipationService : BackgroundService
     {
@@ -39,14 +27,12 @@ namespace HambotV2.Llm
             Periodic
         }
 
-        // Activity tiers of FR-175: quiet < 5 (×0.25), normal 5–29 (×1), hot ≥ 30 (×2.5); a burst forces hot.
         private const int QuietThreshold = 5;
         private const int HotThreshold = 30;
         private const double QuietMultiplier = 0.25;
         private const double NormalMultiplier = 1.0;
         private const double HotMultiplier = 2.5;
 
-        /// <summary>Per-guild in-memory run state: the serialization lock, the cadence bounds, and the per-UTC-day reply counter.</summary>
         private sealed class GuildState
         {
             public readonly SemaphoreSlim RunLock = new(1, 1);
@@ -103,7 +89,6 @@ namespace HambotV2.Llm
             _logger = logger;
         }
 
-        /// <summary>Subscribes the message handler to the shared gateway client, beside the pagination attach.</summary>
         public void Attach() =>
             _gateway.AttachMessageReceived(message =>
             {
@@ -124,7 +109,7 @@ namespace HambotV2.Llm
             await CreateJobHost().RunAsync(stoppingToken);
         }
 
-        /// <summary>The periodic trigger lives on the shared periodic-job host; the interval is re-read every tick. Exposed so tests drive the loop over FakeTimeProvider.</summary>
+        /// <summary>Runs on the shared periodic-job host; internal so tests drive the loop over FakeTimeProvider.</summary>
         internal PeriodicJobHost CreateJobHost() => new(
             "llm-chat-participation",
             () => TimeSpan.FromMinutes(_settings.Chat.CheckIntervalMinutes),
@@ -146,7 +131,7 @@ namespace HambotV2.Llm
             }
         }
 
-        /// <summary>One gateway message through the skip rules, the activity counters, and the message trigger; exposed so tests drive the message path directly.</summary>
+        /// <summary>Internal so tests drive the message path directly.</summary>
         internal async Task HandleMessageAsync(IMessage message, CancellationToken cancellationToken = default)
         {
             // Nothing is evaluated during a restore, and nothing is queued for later.
@@ -198,7 +183,7 @@ namespace HambotV2.Llm
             await EvaluateAndRunAsync(guildId, message.Channel, message, kind.Value, message.Author.Id, chat, cancellationToken);
         }
 
-        /// <summary>The effective knobs of a guild: the configured <c>Llm:Chat:*</c> defaults with the guild's override rows and daily-cap override layered on. Read per message and per periodic run, so runtime changes apply from the next evaluation — no restart.</summary>
+        /// <summary>The configured <c>Llm:Chat:*</c> defaults plus the guild's override rows and daily-cap override, re-read per evaluation so runtime changes apply without a restart.</summary>
         private async Task<LlmChatSettings> ResolveChatSettingsAsync(IDatabaseContext database, ulong guildId, DatabaseContext.GuildSetting? setting, CancellationToken cancellationToken)
         {
             List<DatabaseContext.GuildLlmChatSetting> rows = await database.GuildLlmChatSettings
@@ -295,10 +280,7 @@ namespace HambotV2.Llm
         }
 
         /// <summary>
-        /// A whitespace-delimited word of the message qualifies when its distance (the shared
-        /// <see cref="FuzzyMatcher"/>) to the closest name is ≤ 2 and ≤ ⌈name length / 3⌉, so short
-        /// names stay strict; a name containing spaces is compared against the contiguous window
-        /// of the same word count.
+        /// Distance ≤ 2 and ≤ ⌈name length / 3⌉ keeps short names strict; a multi-word name matches a contiguous window of the same word count.
         /// </summary>
         internal static bool IsNameMention(string content, IReadOnlyList<string> names)
         {
@@ -333,7 +315,6 @@ namespace HambotV2.Llm
             return distance <= 2 && distance <= (int)Math.Ceiling(name.Length / 3.0);
         }
 
-        /// <summary>Case-insensitive whole-word keyword match.</summary>
         private static Regex KeywordRegex(string keyword) =>
             new(@"\b" + Regex.Escape(keyword) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
@@ -399,7 +380,6 @@ namespace HambotV2.Llm
             return inWindow >= HotThreshold ? HotMultiplier : inWindow >= QuietThreshold ? NormalMultiplier : QuietMultiplier;
         }
 
-        /// <summary>Hard bounds, all checked before the roll: the global gate state, the per-guild daily cap, the message/minute cadence, and the channel cooldown — all knobs from the guild's effective settings.</summary>
         private bool PassesHardBounds(GuildState state, ulong channelId, DateTimeOffset now, LlmChatSettings chat)
         {
             if (!_gate.IsConfigured || _gate.KillSwitchActive || _gate.BudgetExhausted)
@@ -425,7 +405,6 @@ namespace HambotV2.Llm
             return true;
         }
 
-        /// <summary>Bounds + one uniform roll, then the serialized run. The knobs come from the guild's effective settings (config defaults + per-guild overrides).</summary>
         internal async Task EvaluateAndRunAsync(ulong guildId, IMessageChannel channel, IMessage? triggeringMessage, TriggerKind kind, ulong? authorId, LlmChatSettings chat, CancellationToken cancellationToken = default)
         {
             DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -461,7 +440,7 @@ namespace HambotV2.Llm
             _ => chat.PeriodicProbability
         };
 
-        /// <summary>The run path, serialized per guild: gate → prompt → client → validation → send. Nothing is ever retried for the candidate, and nothing crashes the bot.</summary>
+        /// <summary>Serialized per guild; a candidate is never retried and a failure never crashes the bot.</summary>
         private async Task RunCandidateAsync(ulong guildId, IMessageChannel channel, IMessage? triggeringMessage, TriggerKind kind, ulong? authorId, LlmChatSettings chat, CancellationToken cancellationToken)
         {
             GuildState state = _guilds.GetOrAdd(guildId, _ => new GuildState { Day = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime) });
@@ -479,7 +458,6 @@ namespace HambotV2.Llm
                 using (IServiceScope scope = _scopeFactory.CreateScope())
                 {
                     var database = scope.ServiceProvider.GetRequiredService<IDatabaseContext>();
-                    // The guild-scoped persona chain (guild override → global override → config → seed).
                     persona = LlmPersona.ResolveEffective(database, guildId, _settings);
                 }
                 context = await BuildContextAsync(channel, triggeringMessage, chat, cancellationToken);
@@ -526,7 +504,7 @@ namespace HambotV2.Llm
             }
         }
 
-        /// <summary>Context: the triggering message plus the newest <c>ContextMessages</c> of the same channel via REST, newest-first through the shared formatter, bot lines marked. A REST failure degrades to the triggering message only — it never fails the run.</summary>
+        /// <summary>The triggering message plus the newest <c>ContextMessages</c> via REST; a REST failure degrades to the triggering message only, never fails the run.</summary>
         private async Task<string?> BuildContextAsync(IMessageChannel channel, IMessage? triggeringMessage, LlmChatSettings chat, CancellationToken cancellationToken)
         {
             ulong botId = _gateway.BotUserId ?? 0;

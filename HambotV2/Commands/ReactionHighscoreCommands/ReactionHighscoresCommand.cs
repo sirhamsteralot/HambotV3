@@ -4,9 +4,7 @@ using HambotV2.ReactionHighscores;
 namespace HambotV2.Commands.ReactionHighscoreCommands
 {
     /// <summary>
-    /// The on-demand reaction-highscore board: posts the top entries per tracked emoji (or one emoji),
-    /// ranked by peak — rank, jump link, author as plain text, peak count — into the invoking channel.
-    /// Tier 0, guild-only, text-only (community-facing).
+    /// Guild-only, tier 0, text-only (community-facing).
     /// </summary>
     internal sealed class ReactionHighscoresCommand : ICommand
     {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HambotV2 scripted restore procedure (FR-83, NFR-19; design §5.2).
+# HambotV2 scripted restore procedure (design §5.2).
 #
 # The authoritative recovery path for a broken bot or database — it runs from
 # outside the stack, where the in-bot !restorebackup command cannot help. The
@@ -11,7 +11,7 @@
 # can be copied out first:
 #   docker compose cp backup:/backups/hambotv2-20260101-030000.dump ./dump.dump
 #
-# Steps (FR-83):
+# Steps:
 #   1. Validate the dump's restore catalog before touching anything.
 #   2. Stop the bot container.
 #   3. Drop and recreate the database (the restore replaces ALL current data).

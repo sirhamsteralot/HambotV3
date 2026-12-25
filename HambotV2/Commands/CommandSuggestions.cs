@@ -3,12 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HambotV2.Commands
 {
-    /// <summary>
-    /// The "did you mean?" consumer of the shared fuzzy matcher: builds the candidate names
-    /// the invoker could actually run — every built-in, plus in a guild the guild's custom
-    /// response names — filters them by tier before matching so a suggestion never reveals a
-    /// command above the invoker's tier, and returns the single best match.
-    /// </summary>
+    /// <summary>The "did you mean?" consumer of the shared fuzzy matcher: candidates are every built-in plus the guild's custom response names, filtered by tier before matching so a suggestion never reveals a command above the invoker's tier.</summary>
     internal static class CommandSuggestions
     {
         /// <summary>The closeness rule: edit distance ≤ 2, or a prefix hit for a token of ≥ 3 characters.</summary>
@@ -24,10 +19,7 @@ namespace HambotV2.Commands
             IPermissionsService permissionsService,
             IDatabaseContext database)
         {
-            // Tier filtering before matching, with the same data the dispatch path uses: the
-            // invoker's effective tier (DM scope: owner tier; virtual invocations: their
-            // operator-agent grant) and each candidate's required tier from the per-guild
-            // CommandMetaData overrides.
+            // Tier filtering before matching, with the same data the dispatch path uses: the invoker's effective tier and each candidate's required tier from the per-guild CommandMetaData overrides.
             int userTier = await permissionsService.GetUserEffectiveTier(userId, guildId, overrides, database);
 
             var requiredTiers = new Dictionary<string, int>();

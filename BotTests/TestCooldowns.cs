@@ -18,10 +18,7 @@ namespace BotTests
         private const ulong GuildId = 5;
         private const ulong UserId = 100;
 
-        /// <summary>/// A real CooldownService over an isolated in-memory store and a fake clock, so window expiry
-        /// is tested by advancing time instead of sleeping. Fresh contexts over the same store mimic
-        /// the transient per-message contexts in production (each handler disposes its own).
-        ///</summary>
+        /// <summary>A real CooldownService over an isolated in-memory store and a fake clock, so window expiry is tested by advancing time; fresh contexts over the same store mimic the transient per-message contexts in production.</summary>
         private sealed class CooldownHarness
         {
             private readonly string _storeName = Guid.NewGuid().ToString();
@@ -139,8 +136,6 @@ namespace BotTests
             setting.SetCooldownOverride(PermissionTier.Everyone, null);  // what !settings cooldown reset persists
             harness.Database.SaveChanges();
 
-            // The reset falls back to the global 10-second default: 3 seconds after the last
-            // invocation the user is still inside the window, and only after 10 seconds is free.
             Assert.IsFalse(harness.Invoke().IsAllowed, "After the reset the global 10-second default applies again");
             harness.Time.Advance(TimeSpan.FromSeconds(10));
             Assert.IsTrue(harness.Invoke().IsAllowed);
@@ -227,8 +222,8 @@ namespace BotTests
                 Mock.Of<IConfiguration>(),
                 Mock.Of<ILogger<CommandHandler>>());
 
-            await CreateHandler().HandleCommand(message.Object);   // first invocation passes the throttle
-            await CreateHandler().HandleCommand(message.Object);  // second is inside the 30-second window
+            await CreateHandler().HandleCommand(message.Object);
+            await CreateHandler().HandleCommand(message.Object);
 
             command.Verify(c => c.ExecuteCommand(It.IsAny<IMessage>(), It.IsAny<ICommandContext>()), Times.Once, "A throttled invocation must not execute the command");
             Assert.AreEqual(1, sentMessages.Count, "Only the throttle reply may be sent");

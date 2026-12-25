@@ -27,9 +27,9 @@
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
   </ItemGroup>
 
-  <!-- Version embedding (FR-76, design §3.9): the raw release tag and commit hash are read
+  <!-- Version embedding (design §3.9): the raw release tag and commit hash are read
        from git and compiled into the assembly as metadata; the runtime BotVersion provider
-       turns them into the reported version string with pure, unit-tested formatting (NFR-17).
+       turns them into the reported version string with pure, unit-tested formatting.
        The raw pieces — not a composed version — are embedded so the formatting exists in
        exactly one place. Local and Jenkins agent builds run git here for free (the workspace
        has .git); container builds cannot (the Docker build context excludes .git), so

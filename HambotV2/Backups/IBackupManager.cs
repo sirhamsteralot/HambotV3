@@ -3,41 +3,22 @@ using Npgsql;
 
 namespace HambotV2.Backups
 {
-    /// <summary>One dump file in the shared backup volume: name, timestamp, and size in bytes.</summary>
     internal sealed record BackupInfo(string Name, DateTimeOffset Timestamp, long SizeBytes);
 
-    /// <summary>
-    /// Backup management over the shared backup volume: the scheduled sidecar and the
-    /// in-bot commands operate on the same directory, so on-demand dumps land next to the
-    /// scheduled ones and both are visible to `!backups`. The process boundary keeps
-    /// the commands pure orchestration — the implementation shells out to pg_dump/pg_restore,
-    /// so unit tests fake this interface.
-    /// </summary>
+    /// <summary>Backup management over the shared backup volume (on-demand dumps land next to the scheduled ones); the implementation shells out to pg_dump/pg_restore, so unit tests fake this interface.</summary>
     internal interface IBackupManager
     {
-        /// <summary>
-        /// Creates a timestamped compressed custom-format dump (<c>pg_dump -Fc</c>) in the shared
-        /// directory — the same format and location as the scheduled backups — validates it like
-        /// the sidecar does (restore-catalog listing + size floor) and returns its name and size.
-        /// Throws on any failure; an invalid dump is removed again.
-        /// </summary>
+        /// <summary>Creates a timestamped custom-format dump (<c>pg_dump -Fc</c>) in the shared directory like the scheduled backups, validates it (restore-catalog listing + size floor), and returns its name and size; throws on failure and removes an invalid dump.</summary>
         Task<BackupInfo> CreateBackupAsync(CancellationToken cancellationToken = default);
 
         /// <summary>The dump files in the shared directory, newest first.</summary>
         IReadOnlyList<BackupInfo> ListBackups();
 
-        /// <summary>
-        /// Restores the named dump into the live database (<c>pg_restore --clean --if-exists</c>,
-        /// dropping and recreating existing objects). Throws on any failure.
-        /// </summary>
+        /// <summary>Restores the named dump into the live database (<c>pg_restore --clean --if-exists</c>, dropping existing objects); throws on any failure.</summary>
         Task RestoreBackupAsync(string name, CancellationToken cancellationToken = default);
     }
 
-    /// <summary>
-    /// Runs pg_dump/pg_restore in-process against the shared backup volume. The runtime
-    /// image installs postgresql-client and compose mounts the sidecar's `backups`
-    /// volume into the bot, so this reaches the same files the scheduled loop produces.
-    /// </summary>
+    /// <summary>Runs pg_dump/pg_restore in-process against the shared backup volume — the runtime image installs postgresql-client and compose mounts the sidecar's `backups` volume into the bot.</summary>
     internal sealed class ProcessBackupManager : IBackupManager
     {
         /// <summary>Minimum size a valid dump must reach (matches the sidecar's size-floor default).</summary>
@@ -57,12 +38,7 @@ namespace HambotV2.Backups
             _logger = logger;
         }
 
-        /// <summary>
-        /// The bot's Npgsql connection string ("Server=…;User Id=…") is not valid libpq
-        /// syntax — pg_dump/pg_restore would reject its keywords — so the pg tools get an
-        /// equivalent connection URI instead. User, password, and database name are
-        /// percent-encoded so special characters survive the URI grammar.
-        /// </summary>
+        /// <summary>The bot's Npgsql connection string is not valid libpq syntax, so the pg tools get an equivalent connection URI with user, password, and database name percent-encoded.</summary>
         internal static string BuildPostgresUri(string connectionString)
         {
             var connection = new NpgsqlConnectionStringBuilder(connectionString);
@@ -88,8 +64,7 @@ namespace HambotV2.Backups
             long size = new FileInfo(path).Length;
             if (size < MinimumDumpSizeBytes || !await CanListRestoreCatalogAsync(path, cancellationToken))
             {
-                // A failed dump counts for nothing: remove it so it never shows up in
-                // !backups or the retention window as if it were good.
+                // A failed dump is removed so it never shows up in !backups or the retention window as if it were good.
                 TryDelete(path);
                 _logger.LogError("The on-demand backup {BackupName} failed validation (restore catalog or size floor; size {SizeBytes} bytes).", fileName, size);
                 throw new InvalidOperationException("The created dump failed validation (restore catalog or size floor).");
@@ -120,8 +95,7 @@ namespace HambotV2.Backups
             if (!File.Exists(path))
                 throw new FileNotFoundException($"No backup named '{name}' exists.", path);
 
-            // --clean --if-exists: existing objects are dropped before the dump's contents are
-            // restored, so the restored database matches the dump.
+            // --clean --if-exists drops existing objects before restoring, so the restored database matches the dump.
             await RunAsync("pg_restore",
                 new[] { "--clean", "--if-exists", $"--dbname={_postgresUri}", path },
                 cancellationToken);
@@ -129,7 +103,6 @@ namespace HambotV2.Backups
             _logger.LogInformation("Backup {BackupName} restored into the live database", name);
         }
 
-        /// <summary>The dump's restore catalog must be listable.</summary>
         private async Task<bool> CanListRestoreCatalogAsync(string path, CancellationToken cancellationToken)
         {
             try
@@ -180,15 +153,13 @@ namespace HambotV2.Backups
 
             if (process.ExitCode != 0)
             {
-                // The commands reply generically (no exception details in Discord), so this
-                // log line is where the actual pg tool error lands.
+                // The commands reply generically in Discord, so this log line is where the actual pg tool error lands.
                 _logger.LogError("{Tool} failed with exit code {ExitCode}: {Error}", fileName, process.ExitCode, stderr.Trim());
                 throw new InvalidOperationException($"{fileName} failed (exit {process.ExitCode}): {stderr.Trim()}");
             }
         }
     }
 
-    /// <summary>Formats byte counts for the backup command replies.</summary>
     internal static class BackupSize
     {
         public static string Format(long bytes) => bytes >= 1024 * 1024

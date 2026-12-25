@@ -1,10 +1,7 @@
 namespace HambotV2.Commands
 {
     /// <summary>
-    /// The named permission tier scale. Tiers are ordered integers;
-    /// a command may run when the user's effective tier is greater than or equal to the
-    /// command's required tier. The bot owner tier (4) sits above every guild-level tier and
-    /// can only be held via configuration — it can never be assigned through commands.
+    /// Ordered tier scale; a command runs when the user's effective tier ≥ the required tier. The bot owner tier (4) is configuration-only, never assignable through commands.
     /// </summary>
     internal static class PermissionTier
     {

@@ -3,11 +3,7 @@ using HambotV2.Connections;
 namespace HambotV2.Llm
 {
     /// <summary>
-    /// The runtime LLM model overrides persisted in <c>BotSetting</c> and their resolution.
-    /// Global chain (no surface): the runtime override (<c>!model</c>) → the <c>Llm:Model</c>
-    /// configuration value → the shipped default. A surface (chat/presence/bio) refines it:
-    /// the surface's runtime override (<c>!model chat|presence|bio</c>) → the surface's
-    /// <c>Llm:…:Model</c> configuration → the global chain. The most specific layer wins.
+    /// The runtime LLM model overrides persisted in <c>BotSetting</c> and their resolution: the runtime override (<c>!model</c>) → the <c>Llm:Model</c> configuration → the shipped default; a surface refines it with its own runtime override and <c>Llm:…:Model</c> configuration first — the most specific layer wins.
     /// </summary>
     internal static class LlmRuntimeSettings
     {
@@ -32,14 +28,12 @@ namespace HambotV2.Llm
             return ResolveModelWithLayer(database, settings, surface).Model;
         }
 
-        /// <summary>Resolves the effective model and reports which layer supplied it.</summary>
         public static (string Model, string Layer) ResolveModelWithLayer(IDatabaseContext? database, LlmSettings settings) =>
             LayeredBotSettingResolver.Resolve(database, ModelKey, "runtime override (!model)",
                 // A configured model equal to the shipped default counts as the default layer.
                 settings.Model != LlmSettings.DefaultModel ? settings.Model : null,
                 "Llm:Model configuration", LlmSettings.DefaultModel);
 
-        /// <summary>Resolves the effective model for a surface: the surface's own override and configuration layers first, then the global chain.</summary>
         public static (string Model, string Layer) ResolveModelWithLayer(IDatabaseContext? database, LlmSettings settings, LlmSurface surface)
         {
             string token = LlmSurfaces.Token(surface);
