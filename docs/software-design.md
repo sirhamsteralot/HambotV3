@@ -6,21 +6,17 @@ The design of HambotV2, as implemented. §3.22 is reserved for roadmap Phase B2.
 
 Discord chat bot on .NET 10 (generic host): **Discord.Net 3.20.2** gateway, **PostgreSQL** via **EF Core 10 / Npgsql**, custom command pipeline with per-guild tiered permissions.
 
+```mermaid
+flowchart LR
+    U["Discord users"] <--> DC["Discord cloud (gateway + REST)"]
+    DC <--> BOT["HambotV2 — .NET 10 generic host<br/>DiscordClient + hosted loops + command pipeline (§2, §3)"]
+    OA["operator agent"] -->|"MCP tools, opt-in, bearer key, §3.11"| BOT
+    BOT -->|"EF Core / Npgsql"| DB[("PostgreSQL 17 — db-data volume")]
+    BOT -->|"pg_dump / pg_restore"| BS["backup sidecar — backups volume + .backup-status"]
+    BS -->|"offsite via rclone (optional); writes .backup-status (§5.2)"| OFF[("offsite storage")]
 ```
-                    ┌─────────────┐  gateway   ┌──────────────────────────────────────┐
-   Discord users ◄──►│   Discord   │◄──────────►│  HambotV2 — .NET 10 generic host     │◄── MCP tools (opt-in, bearer key, §3.11)
-                    │    cloud    │            │  DiscordClient + hosted loops +      │    operator agent
-                    └─────────────┘            │  command pipeline (§2, §3)           │
-                                               └──────────┬───────────────┬─────────────┘
-                                                          │ EF Core/Npgsql   │ pg_dump / pg_restore
-                                                          ▼                  ▼
-                                                  ┌───────────────┐  ┌───────────────────┐
-                                                  │ PostgreSQL 17 │  │ backup sidecar    │──► offsite via rclone (optional)
-                                                  │ (db-data vol) │  │ (backups vol +    │    writes .backup-status (§5.2)
-                                                  └───────────────┘  │  .backup-status)  │
-                                                                     └───────────────────┘
-   Jenkins: Build + Test on every push; Deploy on v* tags only (§5.1); weekly security scan (§5.3)
-```
+
+Jenkins: Build + Test on every push; Deploy on v* tags only (§5.1); weekly security scan (§5.3).
 
 | Project | Purpose |
 |---|---|
@@ -33,30 +29,23 @@ External surfaces: the Discord gateway (inbound messages) and REST (outbound), P
 
 ## 2. Runtime Architecture
 
+```mermaid
+flowchart TD
+    GW["Discord gateway (Discord.Net)"] -->|"message"| DC["DiscordClient (Connections/) — BackgroundService,<br/>logs in with Secrets:BotToken, subscribes MessageReceived"]
+    DC -->|"messages starting with the guild's command identifier"| CH["CommandHandler — transient, per message"]
+    CH --> PS["PermissionsService (verdict + effective tier)"]
+    CH -->|"resolve + execute"| CS["CommandService — singleton registry"]
+    CH --- DBX["DatabaseContext (→ IDatabaseContext) — EF Core/Npgsql, transient,<br/>disposed after every message"]
 ```
-┌────────────────┐  message   ┌─────────────────────┐
-│ Discord gateway│ ──────────►│ DiscordClient       │ BackgroundService, logs in with
-│ (Discord.Net)  │            │ Connections/        │ Secrets:BotToken, subscribes MessageReceived
-└────────────────┘            └──────────┬──────────┘
-                                         │ messages starting with the guild's command identifier
-                                         ▼
-                              ┌─────────────────────┐      ┌───────────────────┐
-                              │ CommandHandler      │─────►│ PermissionsService│ (verdict + effective tier)
-                              │ transient, per msg  │      └───────────────────┘
-                              └──────────┬──────────┘
-                                         │ resolve + execute
-                              ┌──────────▼──────────┐      ┌───────────────────┐
-                              │ CommandService      │      │ DatabaseContext   │ EF Core/Npgsql, transient,
-                              │ singleton registry  │      │ (→IDatabaseContext)│ disposed after every message
-                              └─────────────────────┘      └───────────────────┘
 
 Hosted services (all in the same process):
-  DiscordClient · ScheduledMessageDeliveryService<ScheduledReminderMessage> (§3.8)
-  · QuoteOfTheDayPublicationService (§3.17) · WatchdogService (§3.13) · McpServerService (§3.11, opt-in)
-  · PresenceUpdateService (§3.12, LLM loop; inactive without `Llm:ApiKey`)
-  · ChatParticipationService (§3.21; LLM chat replies; inactive without `Llm:ApiKey`)
-  · ContextPipelineHost (§3.20) · FuelUsageIngestionService (§3.24)
-```
+
+- `DiscordClient`
+- `ScheduledMessageDeliveryService<ScheduledReminderMessage>` (§3.8)
+- `QuoteOfTheDayPublicationService` (§3.17) · `WatchdogService` (§3.13) · `McpServerService` (§3.11, opt-in)
+- `PresenceUpdateService` (§3.12, LLM loop; inactive without `Llm:ApiKey`)
+- `ChatParticipationService` (§3.21; LLM chat replies; inactive without `Llm:ApiKey`)
+- `ContextPipelineHost` (§3.20) · `FuelUsageIngestionService` (§3.24)
 
 ### 2.1 Composition root — `HambotV2/Program.cs`
 
@@ -81,20 +70,19 @@ Tests: identifier-prefix routing and ignore rules via the pipeline suites (`Test
 
 Runs once per message, in `Commands/`:
 
-```
-message with identifier prefix
-   │
-   ▼
- 1. DM scope?      → everyone acts at owner tier (3), the configured bot owner at 4; commands keep their default tiers; no guild state read/written
- 2. BotBan active? → drop silently, no reply at all (outcome Banned; exemptions: guild owner, bot owner, operator agent)
- 3. Resolve: built-in registry → guild custom responses (§3.7) → "unavailable" reply (+ "did you mean?" §3.18)
-          bare identifier → ignored silently (Ignored); maintenance mode declines everything but the restore confirmation (§5.2)
- 4. Permission: effective tier ≥ required tier → else "not permitted" (DeniedPermission)
- 5. Cooldown: per (guild, user, command) → else "too quickly, wait N s" (Throttled); denials are not throttled
- 6. Execute with a CommandContext
-   │  any exception → generic in-channel error (never exception details) + log + notification channel (§3.13)
-   ▼
-one structured audit event per message (finally-covered): CommandName, Outcome, GuildId, ChannelId, UserId, DurationMs — no content
+```mermaid
+flowchart TD
+    M["message with identifier prefix"] --> DM{"1. DM scope?"}
+    DM -->|"yes — everyone acts at owner tier (3), bot owner at 4; default command tiers; no guild state read or written"| BAN
+    DM -->|"no"| BAN
+    BAN{"2. BotBan active?"} -->|"yes — drop silently, no reply at all (outcome Banned; exemptions: guild owner, bot owner, operator agent)"| AUDIT
+    BAN -->|"no"| RES["3. Resolve: built-in registry → guild custom responses (§3.7) → 'unavailable' reply (+ 'did you mean?' §3.18)<br/>bare identifier → Ignored; maintenance mode declines everything but the restore confirmation (§5.2)"]
+    RES --> PERM{"4. Permission: effective tier ≥ required tier?"}
+    PERM -->|"no — 'not permitted' (DeniedPermission)"| AUDIT
+    PERM -->|"yes"| COOL{"5. Cooldown per (guild, user, command)?"}
+    COOL -->|"hit — 'too quickly, wait N s' (Throttled); denials are not throttled"| AUDIT
+    COOL -->|"clear"| EXE["6. Execute with a CommandContext<br/>any exception → generic in-channel error (never exception details) + log + notification channel (§3.13)"]
+    EXE --> AUDIT["one structured audit event per message (finally-covered):<br/>CommandName, Outcome, GuildId, ChannelId, UserId, DurationMs — no content"]
 ```
 
 Outcomes: `Executed`, `DeniedPermission`, `UnknownCommand`, `Ignored`, `Throttled`, `Banned`, `Failed`.
@@ -117,13 +105,13 @@ Tests: `TestCommandHandler.cs` (step order, outcomes, audit, failure paths, DM s
 
 `Commands/PermissionsService.cs`:
 
-```
-4  bot owner     Permissions:BotOwnerDiscordId — configuration-only, never assignable via commands
-3  guild owner   automatic in its guild
-2  admin         ┐ assignable only by a strictly higher-tier invoker,
-1  moderator     ┘ and only to users/commands strictly below the invoker (escalation guard)
-0  everyone      default when no row exists
-```
+| Tier | Name | Source / rule |
+|---|---|---|
+| 4 | bot owner | `Permissions:BotOwnerDiscordId` — configuration-only, never assignable via commands |
+| 3 | guild owner | automatic in its guild |
+| 2 | admin | assignable only by a strictly higher-tier invoker, and only to users/commands strictly below the invoker (escalation guard) |
+| 1 | moderator | same escalation guard |
+| 0 | everyone | default when no row exists |
 
 A command runs iff the user's **effective tier** ≥ its **required tier** (`CommandMetaData` override, else the command's `DefaultPermissionTier`). Effective tier = stored tier (0 if absent), raised to 3 for the guild owner and 4 for the configured bot owner; in DMs everyone acts at owner tier (3) — the bot owner at 4 — without a database read, and commands require their built-in defaults. All lookups are keyed by guild id; the management commands act on the invoking guild only.
 
@@ -133,25 +121,125 @@ Tests: `TestPermissions.cs` (scale, effective tiers, verdicts), `TestPermissionC
 
 `Connections/DatabaseContext.cs` (exposed as `IDatabaseContext` so tests run on the InMemory provider):
 
+```mermaid
+erDiagram
+    GuildSetting ||--o{ User : has
+    GuildSetting ||--o{ CommandMetaData : has
+    GuildSetting ||--o{ Quote : has
+    GuildSetting ||--o{ CustomResponse : has
+    GuildSetting ||--o{ BotBan : has
+    GuildSetting ||--o{ GuildLlmChannel : has
+    GuildSetting ||--o{ GuildLlmKeyword : has
+    GuildSetting ||--o{ GuildLlmChatSetting : has
+    GuildSetting ||--o{ TrackedReactionEmoji : has
+    GuildSetting ||--o{ TrackedReactionEmojiAlias : has
+    GuildSetting ||--o{ ExcludedReactionMessage : has
+
+    GuildSetting {
+        string CommandIdentifier "per-guild override"
+        string CooldownsByTier "per-tier overrides"
+        int OperatorAgentTier "§3.11"
+        string QuoteOfTheDay "config, §3.17"
+        string Persona "nullable, §3.12 FR-156"
+        bool LlmIncludeChat "opt-in, §3.12 FR-154"
+        bool LlmReplyEnabled "§3.21 FR-170"
+        int LlmReplyDailyCap "§3.21 FR-179"
+        bool LinkFixEnabled "§3.23 FR-192"
+        ulong ReactionHighscoreChannelId "nullable, §3.25 FR-226"
+        ulong ReactionHighscoreBoardChannelId "nullable, §3.25 FR-226"
+        ulong ReactionHighscoreBoardMessageId "nullable, §3.25 FR-226"
+    }
+    User {
+        ulong GuildId PK
+        ulong DiscordId PK
+        int PermissionTier
+    }
+    CommandMetaData {
+        ulong GuildId PK
+        string CommandName PK
+        int PermissionTier
+    }
+    Quote {
+        ulong GuildId PK
+        long Number PK
+        string Text "1-2000 chars, §3.6"
+        ulong AddedByDiscordId
+        DateTime CreatedAt
+    }
+    CustomResponse {
+        ulong GuildId PK
+        string Name PK
+        string Content "1-1000 chars, §3.7"
+    }
+    BotBan {
+        ulong GuildId PK
+        ulong DiscordId PK
+        ulong BannedBy
+        DateTime CreatedAt
+        DateTime ExpiresAtUtc "null = permanent, §3.16"
+    }
+    GuildLlmChannel {
+        ulong GuildId PK
+        ulong ChannelId PK "§3.12 FR-164"
+    }
+    GuildLlmKeyword {
+        ulong GuildId PK
+        string Keyword PK "§3.21 FR-174"
+    }
+    GuildLlmChatSetting {
+        ulong GuildId PK
+        string Key PK
+        string Value "§3.21 FR-184"
+    }
+    TrackedReactionEmoji {
+        ulong GuildId PK
+        string EmojiKey PK "§3.25 FR-217"
+    }
+    TrackedReactionEmojiAlias {
+        ulong GuildId PK
+        string AliasKey PK
+        string GroupKey "§3.25 FR-230"
+    }
+    ExcludedReactionMessage {
+        ulong GuildId PK
+        ulong MessageId PK "§3.25 FR-220"
+    }
+    Reminder {
+        ulong OwnerDiscordId PK
+        long Number PK
+        string Message "1-500 chars"
+        DateTime DueAtUtc
+        ulong GuildId "nullable"
+        long RecurrenceInterval "nullable, §3.14"
+        DateTime FailedAtUtc "nullable"
+    }
+    BotSetting {
+        string Key PK
+        string Value "global scalars — notification channel id, persona and model overrides (§3.12, §3.13)"
+    }
+    LinkFixMapping {
+        string OriginHost PK
+        string MirrorHost "§3.23 FR-198"
+    }
+    ReactionScore {
+        ulong GuildId PK
+        ulong MessageId PK
+        string EmojiKey PK
+        ulong ReactorId PK
+        ulong ChannelId
+        ulong AuthorId "§3.25 FR-218"
+    }
+    ReactionHighscore {
+        ulong GuildId PK
+        string EmojiKey PK
+        ulong MessageId PK
+        int PeakScore
+        ulong AnnouncementPostId "nullable, §3.25 FR-221/226"
+    }
 ```
-GuildSetting 1 ──< User            key (GuildId, DiscordId)            PermissionTier
-             1 ──< CommandMetaData key (GuildId, CommandName)         PermissionTier
-             1 ──< Quote           key (GuildId, Number)              Text 1–2000, AddedByDiscordId, CreatedAt (§3.6)
-             1 ──< CustomResponse  key (GuildId, Name)                Content 1–1000, modifier, timestamps (§3.7)
-             1 ──< BotBan          key (GuildId, DiscordId)           BannedBy, CreatedAt, ExpiresAtUtc null = permanent (§3.16)
-             1 ──< GuildLlmChannel key (GuildId, ChannelId)           per-guild LLM chat-context channel allowlist (§3.12, FR-164)
-             1 ──< GuildLlmKeyword key (GuildId, Keyword)             per-guild participation keywords (§3.21, FR-174)
-             1 ──< GuildLlmChatSetting key (GuildId, Key)             per-guild Llm:Chat:* knob overrides (§3.21, FR-184)
-             1 ──< TrackedReactionEmoji key (GuildId, EmojiKey)       per-guild tracked-emoji set (§3.25, FR-217)
-             1 ──< TrackedReactionEmojiAlias key (GuildId, AliasKey)  alias → GroupKey (§3.25, FR-230)
-             1 ──< ExcludedReactionMessage key (GuildId, MessageId)   suppressed highscore messages (§3.25, FR-220)
-Reminder     key (OwnerDiscordId, Number) — user-scoped, not guild-scoped: Message 1–500, DueAtUtc, nullable GuildId/RecurrenceInterval/FailedAtUtc (§3.8, §3.14)
-BotSetting   key Key — global key-value scalars: notification channel id (§3.13), global persona override and the model overrides (global + per surface, §3.12)
-LinkFixMapping key OriginHost — override mirror host, one row per repointed origin (§3.23, FR-198)
-ReactionScore key (GuildId, MessageId, EmojiKey, ReactorId) — one row per reaction: ChannelId, AuthorId (§3.25, FR-218)
-ReactionHighscore key (GuildId, EmojiKey, MessageId) — PeakScore + nullable AnnouncementPostId: the per-message peak every board and announcement displays; the post id is set once the message has held the lead, so new peaks edit that one post instead of reposting (§3.25, FR-221/226)
-GuildSetting columns: CommandIdentifier override, per-tier cooldown overrides, OperatorAgentTier (§3.11), quote-of-the-day config (§3.17), nullable Persona (§3.12, FR-156), LlmIncludeChat opt-in (§3.12, FR-154), LlmReplyEnabled + LlmReplyDailyCap participation opt-in/cap (§3.21, FR-170/179), LinkFixEnabled opt-in (§3.23, FR-192), nullable ReactionHighscoreChannelId / ReactionHighscoreBoardChannelId / ReactionHighscoreBoardMessageId (§3.25, FR-226)
-```
+
+- `Reminder` is user-scoped, not guild-scoped (§3.8, §3.14); `BotSetting` holds global key-value scalars; `LinkFixMapping` holds one override row per repointed origin (§3.23, FR-198).
+- `ReactionScore` keeps one row per currently-present reaction; `ReactionHighscore` holds the per-message peak every board and announcement displays — the announcement post id is set once the message has held the lead, so new peaks edit that one post instead of reposting (§3.25, FR-218/221/226).
 
 Migrations (`HambotV2/Migrations/`) apply automatically on startup (`Database.Migrate()` before the gateway); an unreachable database is a critical log line + non-zero exit. Regenerate with `dotnet ef migrations add <Name>` from `HambotV2/` (`DesignTimeDatabaseContextFactory` avoids running startup). Pre-`PerGuildScoping` rows keep sentinel `GuildId = 0` (matches no real guild; re-grant per guild).
 
@@ -223,22 +311,16 @@ Commands (`Commands/ReminderCommands/`, all tier 0, DM-usable): `remindme <durat
 
 **Delivery** — a generic engine in `Scheduling/`, one message kind at a time (reminders today):
 
+```mermaid
+flowchart TD
+    SIG["IScheduledDeliverySignal — wake-up singleton; commands notify after save/delete"] --> SVC["ScheduledMessageDeliveryService&lt;T&gt; — hosted loop on the injected TimeProvider<br/>snapshot signal → query earliest due<br/>sleep until min(earliest due, now + 10 s) — bounded fallback poll for drift"]
+    SVC -->|"due rows, each isolated: 3 retries / 2 s backoff, then mark failed"| SND["ReminderDmSender — DMs the owner on the shared gateway client (cache first, REST fallback)"]
+    SND -->|"one-shot"| DEL["delete row"]
+    SND -->|"recurring"| REC["re-schedule from actual delivery time (§3.14)"]
+    SND -->|"retry-exhausted"| FAIL["FailedAtUtc set, row kept for audit; a cancelled reminder is never resurrected"]
 ```
-   IScheduledDeliverySignal (wake-up, singleton; commands notify after save/delete)
-        │
-        ▼
- ┌────────────────────────────────────────────┐
- │ ScheduledMessageDeliveryService<T>         │  hosted loop on the injected TimeProvider
- │  snapshot signal → query earliest due      │
- │  sleep until min(earliest due, now + 10 s) │  (bounded fallback poll for drift)
- │  due rows → sender, each isolated:         │
- │  3 retries / 2 s backoff, then mark failed │
- └───────────────────┬────────────────────────┘
-        one-shot: delete row   │   recurring: re-schedule from actual delivery time (§3.14)
-        retry-exhausted: FailedAtUtc set, row kept for audit; a cancelled reminder is never resurrected
-        ReminderDmSender: DMs the owner on the shared gateway client (cache first, REST fallback)
-        Restart recovery by construction: the pending set is database state, so overdue reminders deliver on the first pass
-```
+
+Restart recovery by construction: the pending set is database state, so overdue reminders deliver on the first pass.
 
 `ReminderMessageSource` implements `IScheduledMessageSource` over fresh-scoped `IDatabaseContext`s. Outcomes are recorded per row against current state.
 
@@ -254,16 +336,10 @@ Tests: `TestVersion.cs`.
 
 ### 3.10 Discord presence & profile identity — one path for every identity change
 
-```
-startup config · !presence/!bio/!avatar/!banner · MCP set_presence/set_bio (§3.11) · the LLM job (§3.12)
-        │
-        ▼
- IPresenceService  — single-flight SemaphoreSlim (last request wins); requests before gateway Ready
- │   deferred to the Ready event; failures logged, never thrown; bio/avatar/banner become "managed"
- │   only once configured, so a restart never wipes a hand-set value
- ▼
- IPresenceGateway (mockable seam) → DiscordPresenceGateway → shared DiscordSocketClient
-     per-guild route (ModifyCurrentUserAsync) for bio/avatar/banner; global route for avatar; no global banner route for bots
+```mermaid
+flowchart TD
+    SRC["startup config · !presence / !bio / !avatar / !banner · MCP set_presence / set_bio (§3.11) · the LLM job (§3.12)"] --> PS["IPresenceService — single-flight SemaphoreSlim (last request wins)<br/>requests before gateway Ready are deferred to the Ready event; failures logged, never thrown<br/>bio/avatar/banner become 'managed' only once configured, so a restart never wipes a hand-set value"]
+    PS --> GW["IPresenceGateway (mockable seam) → DiscordPresenceGateway → shared DiscordSocketClient<br/>per-guild route (ModifyCurrentUserAsync) for bio/avatar/banner; global route for avatar; no global banner route for bots"]
 ```
 
 - URL content fetches: one `Commands/HttpContentDownloader.cs` (`IHttpContentDownloader`) over a single shared static `HttpClient`, returning bytes/text capped at a caller-supplied limit (10 MB for images, 16 MB for the quote-import text); content validation is the caller's post-step (`ProfileImages` for images, none for quote import §3.6). Registered once in DI and injected through the command registration chain; faked in tests.
@@ -274,23 +350,13 @@ Tests: `TestPresence.cs`, `TestProfileImages.cs`.
 
 ### 3.11 MCP server — operator-agent integration
 
-```
-MCP client ──HTTP──► McpBearerAuthentication (401 without "Authorization: Bearer <Mcp:ApiKey>")
-                        │
-                        ▼
-              Kestrel {Mcp:ListenUri}/mcp  (in-process, opt-in: Mcp:Enabled + Mcp:ApiKey; default http://0.0.0.0:2525)
-                        │
-              ┌─────────┴────────────────────────────────────────────┐
-              ▼                                                    ▼
-        IMcpTools (thin wrappers over IMcpDiscordClient   run_command ──► IVirtualCommandRunner
-        seam + scoped IDatabaseContext per call):          │            ──► full pipeline (identifier,
-        bot_status · list_guilds · list_channels(guildId)  │            dispatch, permission, cooldown,
-        list_commands · get_recent_messages(ch, ≤50)      │            audit); captured reply returned,
-        send_message(ch, ≤2000) · set_presence · set_bio   │            never posted to a channel
-        search_users · get_user_profile ·                  ▼
-        get_user_quotes · get_user_messages        VirtualCommandMessage: guild's first cached
-                                                   text channel, bot itself as author,
-                                                   OperatorAgentTier grant (§ !agenttier)
+```mermaid
+flowchart TD
+    C["MCP client"] -->|"HTTP"| AUTH["McpBearerAuthentication — 401 without 'Authorization: Bearer &lt;Mcp:ApiKey&gt;'"]
+    AUTH --> K["Kestrel at Mcp:ListenUri + /mcp — in-process, opt-in (Mcp:Enabled + Mcp:ApiKey), default http://0.0.0.0:2525"]
+    K --> TOOLS["IMcpTools — thin wrappers over the IMcpDiscordClient seam + scoped IDatabaseContext per call:<br/>bot_status · list_guilds · list_channels(guildId) · list_commands · get_recent_messages(ch, ≤50)<br/>send_message(ch, ≤2000) · set_presence · set_bio · search_users · get_user_profile · get_user_quotes · get_user_messages"]
+    K -->|"run_command"| VCR["IVirtualCommandRunner → full pipeline (identifier, dispatch, permission, cooldown, audit)<br/>captured reply returned, never posted to a channel"]
+    VCR --> VCM["VirtualCommandMessage — guild's first cached text channel, bot itself as author, OperatorAgentTier grant (§ !agenttier)"]
 ```
 
 - Every command is exposed to the agent for free through `run_command`; the agent acts at the guild's **operator-agent tier** (`GuildSetting.OperatorAgentTier`, default lowest; set via `!agenttier`, owner tier, guild-only; the agent can never raise its own ceiling).
@@ -304,26 +370,17 @@ Tests: `TestMcp.cs`, `TestAgentTier.cs` — lookups run over EF InMemory through
 
 The presence/bio feature ships a small **LLM foundation** in `Llm/` (singletons, §2.1) that later stages hook into instead of growing their own client, prompt assembly, or guardrails. What starts a run and what feeds its prompts is not hardcoded: registered triggers and collectors (§3.20).
 
-```
-┌─────────────────────────── LLM foundation (`Llm/`) ───────────────────────────┐
-│  every LLM feature ──► LlmGate ──► ILlmClient ──► MistralLmClient             │
-│   (presence/bio, chat  │  kill switch (!llmswitch, FR-104) + daily budget   │
-│    §3.21, memory)      │  Llm:DailyRequestBudget (FR-103), checked before   │
-│                        │  every call; usage recorded per feature name       │
-│                         └─► ILlmUsageTracker (per-feature per-UTC-day,       │
-│                             FR-102) → !llmstatus, !health, watchdog (§3.13)   │
-│  prompt assembly: LlmPromptBuilder — effective persona (chain below) + bot    │
-│    name/version (§3.9) + current UTC date/time + optional context blocks;    │
-│    the previous presence/bio is never prompt input (FR-169). Trust rules     │
-│    (FR-154) are enforced here, not in features.                              │
-│  context input: ChatContextCollector — bounded recent chat of opted-in       │
-│    guilds, never DMs (FR-154/FR-164)                                         │
-│  output check: LlmOutputValidator — per-surface limits (presence ≤ 128       │
-│    single line · bio ≤ 190 · channel message ≤ 2000, §3.21)                  │
-└──────────────────────────────────────────────────────────────────────────────┘
-   consumer: PresenceUpdateService → validated output → IPresenceService (§3.10)
-   further consumers are started by registered triggers (§3.20) and apply their own sinks
-   (channel send, memory tables) — never run_command (§3.11)
+```mermaid
+flowchart TD
+    subgraph F["LLM foundation (Llm/)"]
+        FEAT["every LLM feature (presence/bio, chat §3.21, memory)"] --> GATE["LlmGate — kill switch (!llmswitch, FR-104) + daily budget (FR-103),<br/>checked before every call; usage recorded per feature name"]
+        GATE --> CLIENT["ILlmClient → MistralLmClient"]
+        GATE --> USAGE["ILlmUsageTracker — per-feature per-UTC-day (FR-102)<br/>→ !llmstatus, !health, watchdog (§3.13)"]
+        BUILDER["LlmPromptBuilder — effective persona + bot name/version (§3.9) + UTC now + optional context blocks;<br/>the previous presence/bio is never prompt input (FR-169); trust rules (FR-154) enforced here"] --> GATE
+        CTX["ChatContextCollector — bounded recent chat of opted-in guilds, never DMs (FR-154/FR-164)"] --> BUILDER
+        CLIENT --> VAL["LlmOutputValidator — per-surface limits (presence ≤ 128 single line · bio ≤ 190 · channel message ≤ 2000, §3.21)"]
+    end
+    VAL --> CONS["consumer: PresenceUpdateService → validated output → IPresenceService (§3.10)<br/>further consumers are started by registered triggers (§3.20) and apply their own sinks<br/>(channel send, memory tables) — never run_command (§3.11)"]
 ```
 
 | Piece | Role |
@@ -379,22 +436,10 @@ Tests: `TestLlm.cs` — fake `ILlmClient`, no network: prompt assembly and trust
 
 ### 3.13 Watchdog, health reporting & operator notifications — degradation made loud
 
-```
- WatchdogService (loop on the shared Scheduling/PeriodicJobHost, Watchdog:CheckIntervalMinutes default 5)
-   evaluates: gateway down > GatewayDownAlertMinutes (10) · backup failed validation / overdue
-   (interval + 60 min grace) / failed-or-overdue restore test · LLM budget exhausted or 3
-   consecutive LLM failures (§3.12) · maintenance mode · notification channel unreachable
-        │  alert on rising edge, re-alert ≤ hourly (ReAlertMinutes 60), announce recovery once
-        ▼
- NotificationPublisher ──► notification channel (BotSetting key, runtime override !notifychannel, config
-   Notifications:ChannelId) AND DM to the configured bot owner; without an owner, log only.
-   Rate-limited (Notifications:MaxPostsPerMinute default 5); identical consecutive messages collapsed;
-   a failed post never affects the originating feature. Also carries: command failures, retry-exhausted
-   reminders, maintenance/restore outcomes.
-
- Health snapshot (singleton, feeds !health tier 4 + the watchdog): version (§3.9), uptime, gateway state,
-   cheap DB probe, pending reminder count, notification channel, backup status, MCP state, LLM state
-   (§3.12), fuel upload ingestion state (§3.24). Presence/bio deliberately excluded.
+```mermaid
+flowchart TD
+    HS["Health snapshot (singleton, feeds !health tier 4 + the watchdog): version (§3.9), uptime, gateway state,<br/>cheap DB probe, pending reminder count, notification channel, backup status, MCP state,<br/>LLM state (§3.12), fuel upload ingestion state (§3.24) — presence/bio deliberately excluded"] --> W["WatchdogService — loop on the shared Scheduling/PeriodicJobHost (Watchdog:CheckIntervalMinutes default 5)<br/>evaluates: gateway down &gt; GatewayDownAlertMinutes (10) · backup failed validation / overdue (interval + 60 min grace)<br/>/ failed-or-overdue restore test · LLM budget exhausted or 3 consecutive LLM failures (§3.12)<br/>· maintenance mode · notification channel unreachable<br/>alert on rising edge, re-alert ≤ hourly (ReAlertMinutes 60), announce recovery once"]
+    W --> NP["NotificationPublisher → notification channel (BotSetting key, runtime override !notifychannel,<br/>config Notifications:ChannelId) AND DM to the configured bot owner; without an owner, log only<br/>rate-limited (Notifications:MaxPostsPerMinute default 5); identical consecutive messages collapsed;<br/>a failed post never affects the originating feature; also carries command failures,<br/>retry-exhausted reminders, maintenance/restore outcomes"]
 ```
 
 **Backup status file**: the sidecar writes `backups/.backup-status` (last successful backup, validation, restore test) into the shared volume — the only channel between sidecar and bot; seeded on sidecar startup, and a never-recorded restore test gets the interval-plus-grace window so restarts cannot trip false alerts. The sidecar's scheduler wakes every `BACKUP_CHECK_INTERVAL` (default 60 s, §5.2) and checks the restore-test due time on every wake.
@@ -411,13 +456,19 @@ Tests: `TestReminders.cs`.
 
 Opt-in (`SlashCommands:Enabled`, default false). Execution path — an interaction becomes its equivalent text line and runs through the *real* pipeline, so permissions, cooldowns, audit, and error semantics are identical on both surfaces:
 
-```
-slash interaction ──► SlashCommandLineBuilder ──► virtual text line (prefixed with the guild's identifier)
-        │                                          │
-        │ acknowledged with an ephemeral defer;    ▼
-        │ every reply (output and denials) is an  IVirtualCommandRunner ──► CommandHandler (§3.2)
-        └──────────── ephemeral followup ◄───────── captured reply — bit-identical text to the text surface,
-                                                     carries components, so buttons work on ephemeral replies (§3.19)
+```mermaid
+sequenceDiagram
+    participant U as Discord user
+    participant S as SlashCommandLineBuilder
+    participant R as IVirtualCommandRunner
+    participant H as CommandHandler (§3.2)
+    U->>S: slash interaction
+    S->>S: build virtual text line (prefixed with the guild's identifier)
+    Note over U: acknowledged with an ephemeral defer
+    S->>R: virtual text line
+    R->>H: run the full pipeline
+    H-->>R: captured reply — bit-identical text to the text surface, carries components
+    R-->>U: ephemeral followup (every reply, output and denials) — buttons work on ephemeral replies (§3.19)
 ```
 
 - **Eligibility** is declared per command via `ICommand.ApplicationCommand` (typed options, a single free-form `arguments` fallback, or none): administrative/configuration commands (permissions, settings, bans, agent tier, presence/bio/images, health, notifications, backups, `quoteoftheday`, the LLM commands, `linkfix`/`linkfixmap`, the reaction-highscore admin commands), invoker-scoped commands (reminders), `/searchquotes`, `/version`, `/help`. Community-facing commands (`quote`, `removequote`, `importquotes`, custom responses, `hello`, `reactionhighscores`) stay text-only — they declare no `ApplicationCommand`.
@@ -436,13 +487,12 @@ Tests: `TestBotBans.cs`.
 
 ### 3.17 Quote of the day — scheduled per-guild publication
 
+```mermaid
+flowchart LR
+    ANC["anchor (UTC)"] --> T0["t0"] --> T1["t1"] --> T2["t2"] --> MORE["…"]
 ```
-UTC timeline:   anchor ──┬─────────┬─────────┬────►   boundaries = anchor + whole multiples of the interval
-                        t0        t1        t2
-             first sight of a guild/boundary baselines WITHOUT publishing; boundaries passed while
-             down are skipped (no catch-up burst); each new boundary publishes at most once
-             (failed post → logged, boundary skipped, schedule unchanged; empty guild → log only)
-```
+
+Boundaries = anchor + whole multiples of the interval. First sight of a guild/boundary baselines WITHOUT publishing; boundaries passed while down are skipped (no catch-up burst); each new boundary publishes at most once (failed post → logged, boundary skipped, schedule unchanged; empty guild → log only).
 
 - **Configuration** (new `GuildSetting` columns, migration `AddQuoteOfTheDay`): target channel id (null = off — the only activation switch), template (default `quote of the day: {quote}`), interval minutes (default 24 h), anchor UTC instant (default 00:00 UTC). Entirely UTC — no per-guild time zones. Deployment floor: `QuoteOfTheDay:MinIntervalMinutes` (default 1). The next due time is always derived from configuration, so restarts need no persisted due time.
 - **Loop** — `QuoteOfTheDayPublicationService`, a dedicated hosted service (not the due-time `Scheduling/` delivery engine: a failed post must skip its boundary, not retry) whose 10 s poll loop runs on the shared `Scheduling/PeriodicJobHost`. It loads configured guilds and keeps the last consumed boundary per guild in memory (record value-equality detects schedule changes → re-baseline). Maintenance mode pauses the loop on the host; the resume hook drops the boundary memory so the first pass after it re-baselines. Transport: `IQuoteOfTheDayChannelSender` resolves the channel by id on the shared client at publication time (no extra intents). Quote = the shared `QuoteCommand.GetRandomQuoteAsync`, through the template, trimmed at Discord's limit with an ellipsis.
@@ -459,20 +509,16 @@ Tests: `TestFuzzyMatcher.cs` (matcher boundaries + the pipeline path through the
 
 ### 3.19 Interactive pagination — previous/next buttons on paginated lists
 
-```
-paginated reply carries invoker-owned prev/next buttons (custom id encodes invoker + target page);
-single-page replies carry none. Two features paginate: !help (§3.5) and !searchquotes (§3.6).
+Paginated replies carry invoker-owned prev/next buttons (custom id encodes invoker + target page); single-page replies carry none. Two features paginate: `!help` (§3.5) and `!searchquotes` (§3.6).
 
-click ──► ButtonPaginationService (subscribed on the shared client, attached unconditionally — buttons work
-          │   on text-surface messages and on ephemeral slash replies alike)
-          ▼
-   feature core: foreign click → ephemeral decline, no pipeline run, message untouched
-          │  own click:
-          ├─ help: re-invoked as virtual "help <page>" through IVirtualCommandRunner → full pipeline
-          │   (permissions, cooldown, audit); message updated in place with the new page + rebuilt buttons
-          └─ search: page rendered from the QuoteSearchBacklog snapshot (≤ 100 ranked matches per invoker,
-              replaced by each new search) — no re-query, no pipeline run; a lost/replaced search gets an
-              ephemeral run-it-again reply
+```mermaid
+flowchart TD
+    CLICK["click"] --> BPS["ButtonPaginationService — subscribed on the shared client, attached unconditionally;<br/>buttons work on text-surface messages and ephemeral slash replies alike"]
+    BPS --> F{"foreign click?"}
+    F -->|"yes"| DECL["ephemeral decline — no pipeline run, message untouched"]
+    F -->|"no — own click"| H{"feature"}
+    H -->|"help"| HELP["re-invoked as virtual 'help &lt;page&gt;' through IVirtualCommandRunner → full pipeline (permissions, cooldown, audit);<br/>message updated in place with the new page + rebuilt buttons"]
+    H -->|"search"| SEARCH["page rendered from the QuoteSearchBacklog snapshot (≤ 100 ranked matches per invoker,<br/>replaced by each new search) — no re-query, no pipeline run; a lost/replaced search gets an ephemeral run-it-again reply"]
 ```
 
 Shared primitives in `Commands/PaginationButtons.cs`: `IPaginationButton` (gateway-free click abstraction — user, custom id, defer, ephemeral reply, in-place modify — so click handling is unit-testable) and the button pair (custom ids per feature, disabled at bounds).
@@ -483,35 +529,26 @@ Tests: `TestHelp.cs`, `TestQuotes.cs`.
 
 Further LLM stages (memory — roadmap) need many context sources feeding one prompt path. The pipeline generalizes §3.12 into two registries. **Both registration points are plain DI `IEnumerable<T>` in `Program.cs` — adding a source is one interface plus one `AddSingleton` line; the orchestrator, prompt builder, and host never change.**
 
+```mermaid
+flowchart TD
+    subgraph T["IContextTrigger — sources that START a run"]
+        ST["ScheduledTrigger — interval tick on TimeProvider (presence/bio, chat, memory summary job)"]
+        MT["MessageTrigger — new message in a per-guild opted-in guild, cadence-bounded<br/>(≤ 1 unsolicited reply per N msgs / M minutes)"]
+    end
+    subgraph C["IContextCollector — sources that FEED the prompt"]
+        CC["ChatContextCollector — recent guild chat (UNTRUSTED, §3.12)"]
+        MC["MemoryCollector — per-guild memory tables (trusted)"]
+        QC["QuoteCollector · UserProfileCollector · …"]
+    end
+    ST --> PIPE
+    MT -->|"fire — WHEN + request scope only; a trigger never builds prompts or calls the model"| PIPE["LlmPipeline.RunAsync(ContextRequest) — singleton orchestrator<br/>1. run enabled collectors, each isolated (failure → log + skip slice, never fail the run)<br/>2. LlmPromptBuilder assembles the prompt: untrusted slices only in data-marked regions; secrets never input (FR-154)<br/>3. LlmGate: kill switch, UTC-day budget, per-feature accounting (§3.12)<br/>4. ILlmClient call → output validated per surface (LlmOutputValidator)"]
+    CC -->|"ContextSlice(name, content, trust)"| PIPE
+    MC --> PIPE
+    QC --> PIPE
+    PIPE -->|"validated output"| SINK["the trigger's own sink: IPresenceService (§3.10) · channel reply · memory tables — never run_command (§3.11)"]
 ```
-┌─ IContextTrigger — sources that START a run ──────────┐   ┌─ IContextCollector — sources that FEED the prompt ───┐
-│ ScheduledTrigger    interval tick on TimeProvider      │   │ ChatContextCollector   recent guild chat (UNTRUSTED, §3.12)
-│                   (presence/bio, chat, memory          │   │ MemoryCollector        per-guild memory tables (trusted)
-│                   summary job)                         │   │ QuoteCollector · UserProfileCollector · …              │
-│ MessageTrigger      new message in a per-guild        │   └────────────────────────────▲───────────────────────────┘
-│                   opted-in guild, cadence-bounded     │                                │ ContextSlice(name, content, trust)
-│                   (≤ 1 unsolicited reply per N msgs / │   ┌────────────────────────────┴─────────────┐
-│                   M minutes)                          │   │ LlmPipeline.RunAsync(ContextRequest)     │ singleton orchestrator
-└────────────────┬──────────────────────────────────────┘   │  1. run enabled collectors, each isolated │
-                 │ fire — WHEN + request scope only;        │     (failure → log + skip slice, never   │
-                 │  a trigger never builds prompts or calls │     fail the run)                        │
-                 └──────────────────►                        │  2. LlmPromptBuilder assembles the prompt:│
-                                                             │     untrusted slices only in data-marked  │
-                                                             │     regions; secrets never input (FR-154)│
-                                                             │  3. LlmGate: kill switch, UTC-day budget, │
-                                                             │     per-feature accounting (§3.12)        │
-                                                             │  4. ILlmClient call → output validated    │
-                                                             │     per surface (LlmOutputValidator)      │
-                                                             └────────────────────┬─────────────────────┘
-                                                                                  │ validated output
-                                                             ┌────────────────────▼─────────────────────┐
-                                                             │ the trigger's own sink:                  │
-                                                             │ IPresenceService (§3.10) · channel reply │
-                                                             │ · memory tables — never run_command (§3.11)
-                                                             └──────────────────────────────────────────┘
-   wiring: one hosted ContextPipelineHost starts every registered trigger with the shared RunAsync callback;
-   collectors are resolved per run from IEnumerable<IContextCollector>
-```
+
+Wiring: one hosted `ContextPipelineHost` starts every registered trigger with the shared `RunAsync` callback; collectors are resolved per run from `IEnumerable<IContextCollector>`.
 
 - **`IContextTrigger`** — decides *when* a run starts and supplies the `ContextRequest` (feature name + scope: guild/channel/user, triggering message). Guild-scoped triggers check the per-guild opt-in (`GuildSetting`) and their cadence bounds before firing; a trigger hands the validated result to its own sink.
 - **`IContextCollector`** — `Name` + `CollectAsync(ContextRequest) → ContextSlice`. Enabled per run via global `Llm:Collectors:<Name>:Enabled` (default true) plus per-guild opt-in where guild-scoped. Every slice carries a trust level: **untrusted** = channel content (FR-154's data-only rule) · **trusted** = config, persona, database facts.
@@ -525,26 +562,20 @@ Tests: fake `ILlmClient` + fake triggers/collectors — registry resolution, ena
 
 Roadmap Phase #2 Phase B (FR-170–FR-184 in §2.26). Builds **directly on the §3.12 toolkit** — the §3.20 registry pipeline is not used here; the two triggers below are concrete pieces inside one hosted service, so the pipeline can adopt them later unchanged. The adaptive decision layer is roadmap Phase B2 (§3.22 reserved) — Phase B's decider is the heuristic roll only.
 
+```mermaid
+flowchart TD
+    MR["MessageReceived (own Attach(), ButtonPaginationService pattern — DiscordClient untouched)<br/>ChatParticipationService: activity counters + message trigger (@mention/name/reply/keyword)"] --> CAND{"candidate?"}
+    PER["periodic trigger — an IPeriodicJob on the shared Scheduling/PeriodicJobHost (§3.8),<br/>every Llm:Chat:CheckIntervalMinutes"] --> CAND
+    CAND -->|"yes"| BOUNDS["hard bounds, per guild (FR-177)"]
+    BOUNDS -->|"pass"| ROLL["probability roll: p = base(kind) × activity × boosts, capped (FR-176) → per-guild semaphore"]
+    ROLL -->|"pass"| GATE["LlmGate (kill switch, UTC-day budget, feature name 'chat' — FR-102–104, §3.12)"]
+    GATE --> BUILD["LlmPromptBuilder — guild-scope persona chain (FR-156) + fixed participation instruction block;<br/>context = triggering message + newest Llm:Chat:ContextMessages of the channel, newest-first<br/>via ChatContextFormatter, untrusted data-marked region, bot lines marked (FR-178)"]
+    BUILD --> CLIENT["ILlmClient"]
+    CLIENT --> VAL["LlmOutputValidator — channel-message surface: non-empty ≤ 2000 (FR-180)"]
+    VAL --> SEND["SendMessageAsync (plain message, AllowedMentions.None)"]
 ```
-┌─ MessageReceived (own Attach(), ButtonPaginationService pattern — DiscordClient untouched) ─┐
-│  ChatParticipationService: activity counters + message trigger (@mention/name/reply/keyword) │
-└───────────────┬────────────────────────────────────────┬────────────────────────────────────┘
-                │ candidate                              │ candidate — periodic trigger: an
-                ▼                                        ▼   IPeriodicJob on the shared
-        hard bounds, per guild (FR-177)                      Scheduling/PeriodicJobHost (§3.8),
-                │ pass                                        every Llm:Chat:CheckIntervalMinutes
-                ▼
-        probability roll: p = base(kind) × activity × boosts, capped (FR-176) → per-guild semaphore
-                │ pass
-                ▼
-   LlmGate (kill switch, UTC-day budget, feature name "chat" — FR-102–104, §3.12)
-     → LlmPromptBuilder: guild-scope persona chain (FR-156) + fixed participation instruction block;
-       context = triggering message + newest Llm:Chat:ContextMessages of the channel, newest-first
-       via ChatContextFormatter, untrusted data-marked region, bot lines marked (FR-178)
-     → ILlmClient → LlmOutputValidator (channel-message surface: non-empty ≤ 2000, FR-180)
-     → SendMessageAsync(plain message, AllowedMentions.None)
-   failure anywhere → no message, log without content, watchdog failure count, no retry (FR-181)
-```
+
+Failure anywhere → no message, log without content, watchdog failure count, no retry (FR-181).
 
 - **Opt-in & scope** — `!llmreply on|off` persists `GuildSetting.LlmReplyEnabled` (default false, FR-170); the shared `GuildLlmChannel` allowlist (`!llmchannels`, empty = all readable text channels incl. threads) governs both reading and posting (FR-171); DMs are never read or answered. Never triggers on bots/webhooks, the bot's own messages, command invocations (identifier prefix), non-opted-in guilds, or non-allowlisted channels.
 - **Triggers** (FR-172) — message trigger (a real `@` mention of the bot, the bot's name written out, a Discord reply referencing a bot message, or a `GuildLlmKeyword` whole-word case-insensitive hit, FR-174; `@` and name mentions share the mention kind) and periodic trigger (the job above, scanning allowlisted channels with activity in the window).
@@ -568,35 +599,22 @@ Reserved for the adaptive decision layer (model-gated SKIP/GO, attention score, 
 
 Per-guild opt-in reposting of rewritten links (FR-192–FR-200 in §2.28; test contract NFR-35). A rewrite is a **host swap** — every mirror serves the origin's own path — so the rewrite is purely textual: nothing is resolved, no LLM call, no gate or budget, and no link or message content is ever stored, logged, or shown in `!health`. The only outbound request is FR-200's preview check, and it goes to the mapped mirror, never to the target URL. The member's message content is never edited or deleted; the bot posts one follow-up and may hide the original's embeds (FR-196). Two design decisions are settled here: there is **no static fallback list per origin** (one mirror each, FR-195 — a rate-limited or blocked mirror is repointed with `!linkfixmap`), and the listener is a plain singleton with an `Attach()` rather than a hosted service — it only subscribes, so it follows the `ButtonPaginationService` shape.
 
-```
-MessageReceived (own Attach(), ButtonPaginationService pattern — DiscordClient routing untouched)
-   │
-   ▼ textual gate — no DbContext, no database read
- maintenance? · guild channel? · human author (not bot/webhook/self)? · not a command invocation?
- any URL whose host is a known origin and not a known mirror?          ── no ──► drop
-   │ yes
-   ▼
- LinkMapping snapshot — shipped defaults + LinkFixMapping overrides, built once, swapped on write
-   │
-   ▼ opted in? GuildSetting.LinkFixEnabled (the only database read, and only for matching messages) ── no ──► drop
-   │ yes
-   ▼
- LinkRewriter (pure): host match → path-shape eligibility → https host swap (path/query/fragment kept)
-   │                  → dedupe on the rewritten URL → MaxLinksPerMessage cap
-   │ nothing left ──► drop
-   ▼
- Reddit video gate — does each Reddit link's mirror preview declare a video?
-   │                  (LinkVideoProbe: one bounded request per unseen URL, verdict cached; X links skipped)
-   │ nothing left ──► drop
-   ▼
- per-channel cooldown (in-memory; ChannelCooldownSeconds, 0 = off) ── running ──► drop
-   │ clear
-   ▼
- one SendMessageAsync: reply to the original, one URL per line, AllowedMentions.None
- send failure → one log line without content, swallowed, never retried, no watchdog/health signal
-   │ posted, and the repost carried every link of the message
-   ▼
- suppress the original's embeds: MessageFlags.SuppressEmbeds (needs Manage Messages) ─ refused ─► debug line, embed stays
+```mermaid
+flowchart TD
+    MR["MessageReceived (own Attach(), ButtonPaginationService pattern — DiscordClient routing untouched)"] --> GATE["textual gate — no DbContext, no database read:<br/>maintenance? · guild channel? · human author (not bot/webhook/self)? · not a command invocation?<br/>any URL whose host is a known origin and not a known mirror?"]
+    GATE -->|"no"| DROP["drop"]
+    GATE -->|"yes"| MAP["LinkMapping snapshot — shipped defaults + LinkFixMapping overrides, built once, swapped on write"]
+    MAP --> OPT{"opted in? GuildSetting.LinkFixEnabled (the only database read, and only for matching messages)"}
+    OPT -->|"no"| DROP
+    OPT -->|"yes"| REW["LinkRewriter (pure): host match → path-shape eligibility → https host swap (path/query/fragment kept)<br/>→ dedupe on the rewritten URL → MaxLinksPerMessage cap"]
+    REW -->|"nothing left"| DROP
+    REW --> VID{"Reddit video gate — does each Reddit link's mirror preview declare a video?<br/>(LinkVideoProbe: one bounded request per unseen URL, verdict cached; X links skipped)"}
+    VID -->|"nothing left"| DROP
+    VID --> COOL{"per-channel cooldown running? (in-memory; ChannelCooldownSeconds, 0 = off)"}
+    COOL -->|"running"| DROP
+    COOL -->|"clear"| SEND["one SendMessageAsync: reply to the original, one URL per line, AllowedMentions.None<br/>send failure → one log line without content, swallowed, never retried, no watchdog/health signal"]
+    SEND -->|"posted, and the repost carried every link of the message"| SUP{"suppress the original's embeds? MessageFlags.SuppressEmbeds (needs Manage Messages)"}
+    SUP -->|"refused"| DBG["debug line, embed stays"]
 ```
 
 **Shipped defaults** — `LinkFix/LinkMappingDefaults.cs`, one table; origins match case-insensitively and tolerate any subdomain:
@@ -678,30 +696,29 @@ Tests: `BotTests/TestLinkFix.cs` — the pure rewriter over the shipped table, m
 
 Torque's *realtime web upload* is a stream, not a file upload: one query-string sample per logging interval, an empty body, and `OK!` as the only success signal (wire contract in [`torque-log-upload-server-wire-format-and-endpoint-requirements.md`](torque-log-upload-server-wire-format-and-endpoint-requirements.md)). This section designs the **receive path** only — FR-201–FR-212 / NFR-36 — so telemetry can start arriving. Trip accumulation, `FuelUsageTrip`, the fuel/distance statistics, the commands and the channel post are the second half and extend this section when that work is scheduled.
 
-```
-Torque app ──GET|POST ?v=8&session=…&time=…&eml=…&kd=87.5&kc=2140…──► TLS proxy ──► FuelUsageIngestionService
-   (one per Web Logging Interval, empty body)                        FuelUsageMonitor:ListenUri http://0.0.0.0:2526
-                                                                     route: ListenPath  /fuel/upload
-                                                                     (a request may also carry a body — accepted and discarded, FR-212)
-   per request, in this order — the request thread does nothing else
-     1 maintenance mode active (§5.2)?                        ──► 503  (nothing queued)
-     2 remote IP over MaxUploadsPerMinute?                     ──► 429  in-memory minute window
-     3 raw query string longer than MaxQueryBytes?             ──► 414  measured undecoded
-     4 PathSecret set and path does not end with it?           ──► 404
-     5 Authorization bearer ≠ UploadToken?                     ──► 401  constant-time
-     6 method other than GET/POST                              ──► 405  MapMethods
-     7 body present? drain and discard it, streaming, ≤ MaxBodyBytes ──► 413 past the cap
-     8 TorqueSampleParser (pure) finds no session/id+time?     ──► 200 "OK!" and nothing queued
-     9 parse ok → write 200 "OK!" → Channel.TryWrite(sample)
-            queue full → dropped, counted, never blocks, never delays the ack
-                                        │
-                                        ▼  consumer loop (background)
-             FuelUsageIngestionStatus: accepted · rejected per reason · dropped ·
-             bodies discarded (count, bytes) · last accepted UTC · last session · PID key names
-                                        │
-                                        ▼
-             !health `fuelusage` row (§3.13) + one Debug event per accepted sample
-             — no coordinates, no PID values, no eml; nothing persisted
+```mermaid
+flowchart TD
+    APP["Torque app — GET or POST with query string (v, session, time, eml, kd, kc, …)<br/>(one per Web Logging Interval, empty body)"] -->|"via TLS proxy"| SVC["FuelUsageIngestionService — FuelUsageMonitor:ListenUri http://0.0.0.0:2526, route ListenPath /fuel/upload<br/>(a request may also carry a body — accepted and discarded, FR-212)<br/>per request, in this order — the request thread does nothing else"]
+    SVC --> S1{"1. maintenance mode active (§5.2)?"}
+    S1 -->|"yes"| R503["503 — nothing queued"]
+    S1 -->|"no"| S2{"2. remote IP over MaxUploadsPerMinute?"}
+    S2 -->|"yes"| R429["429 — in-memory minute window"]
+    S2 -->|"no"| S3{"3. raw query string longer than MaxQueryBytes?"}
+    S3 -->|"yes"| R414["414 — measured undecoded"]
+    S3 -->|"no"| S4{"4. PathSecret set and path does not end with it?"}
+    S4 -->|"yes"| R404["404"]
+    S4 -->|"no"| S5{"5. Authorization bearer ≠ UploadToken?"}
+    S5 -->|"yes"| R401["401 — constant-time"]
+    S5 -->|"no"| S6{"6. method other than GET/POST?"}
+    S6 -->|"yes"| R405["405 — MapMethods"]
+    S6 -->|"no"| S7{"7. body present?"}
+    S7 -->|"yes — drain and discard, streaming, ≤ MaxBodyBytes"| S8
+    S7 -->|"past the cap"| R413["413"]
+    S7 -->|"no"| S8{"8. TorqueSampleParser (pure) finds no session/id + time?"}
+    S8 -->|"not a sample"| OK1["200 'OK!' and nothing queued"]
+    S8 -->|"parse ok"| OK2["9. write 200 'OK!' → Channel.TryWrite(sample)<br/>queue full → dropped, counted, never blocks, never delays the ack"]
+    OK2 --> CONS["consumer loop (background) — FuelUsageIngestionStatus: accepted · rejected per reason · dropped ·<br/>bodies discarded (count, bytes) · last accepted UTC · last session · PID key names"]
+    CONS --> HEALTH["!health 'fuelusage' row (§3.13) + one Debug event per accepted sample<br/>— no coordinates, no PID values, no eml; nothing persisted"]
 ```
 
 - **Types** — `FuelUsageMonitor/`, all `internal`:
@@ -732,38 +749,16 @@ FR-215–FR-230 in §2.30. Code in `HambotV2/ReactionHighscores/` + `Commands/Re
 
 The §3.1 intent list includes `GuildMessageReactions` (explicit, minimal-intent rule; unprivileged — no portal toggle, C-3 unaffected), and `DiscordClient` attaches the intake like `EmbedLinkRepostService.Attach(_client)` (§3.23). The Discord access goes through the narrow `IReactionHighscoreGateway` seam (message resolution cache-first with one bounded REST fetch, channel/user lookup, guild-emoji validation), so tests run without a live gateway.
 
-```
-guild message ──ReactionAdded / ReactionRemoved──► ReactionHighscoreService (attached, not hosted)
-                                                         │
-                              gate, no write unless: emoji ∈ TrackedReactionEmoji(guild) or its alias group (FR-217/230)
-                                                   message ∉ ExcludedReactionMessage(guild)     (FR-220)
-                                                   reactor is human · reactor ≠ author (FR-229) — bot-authored messages score like any other
-                                                   (DMs ignored; uncached message → one bounded REST fetch, failure drops the event — FR-216)
-                                                         │
-                              every tracked-emoji event → reconcile: read the message's current reactors (bounded paged REST
-                              per group emoji) and replace the (message, group) rows — missed events (offline / pre-feature) self-heal
-                                                         │
-                              live score = COUNT(DISTINCT ReactorId) over the group's current rows (canonical + alias keys), all-time (FR-219/230)
-                              — one reactor = one vote per (message, group); removing one of the group's emojis keeps the vote while another remains
-                              peak = max live score ever observed for (guild, emoji group, message) — ReactionHighscore.PeakScore;
-                              never decreases (removals lower only the live score)
-                              EVERY display (announcement, on-demand board, permanent board) shows peaks, never live counts
-                                                         │
-                              peak strictly > incumbent leader's peak for (guild, emoji)? ──yes──► announcement (FR-221) — one post per
-                                (guild, emoji, message): no post yet → create it, store AnnouncementPostId (FR-226);
-                                tie keeps incumbent · no leader yet = inaugural highscore.
-                                peak rises on a message with a post → EDIT that post in place (new peak), never repost;
-                                removal → never creates or edits it.
-                                                         │
-                                                         ▼
-                              every tracked-emoji ReactionAdded/ReactionRemoved + every admin change → board dirty → re-render
-                              permanent post (if ReactionHighscoreBoardChannelId set, FR-224):
-                                create once (store ReactionHighscoreBoardMessageId), then edit in place;
-                                ranks and displays by peak, like !reactionhighscores; re-create once if deleted.
-                              Edit throttle with deferral (all bot-maintained posts: board + announcements):
-                                ≤ 1 edit / PostEditMinIntervalSeconds — an edit due inside the interval is deferred to
-                                lastEdit + PostEditMinIntervalSeconds (TimeProvider-scheduled) and all changes meanwhile
-                                combine into that single deferred edit (coalesced); identical content → skip
+```mermaid
+flowchart TD
+    EVT["guild message — ReactionAdded / ReactionRemoved"] --> SVC["ReactionHighscoreService (attached, not hosted)"]
+    SVC --> GATE{"gate — no write unless: emoji ∈ TrackedReactionEmoji(guild) or its alias group (FR-217/230)<br/>message ∉ ExcludedReactionMessage(guild) (FR-220)<br/>reactor is human · reactor ≠ author (FR-229) — bot-authored messages score like any other<br/>(DMs ignored; uncached message → one bounded REST fetch, failure drops the event — FR-216)"}
+    GATE -->|"pass"| REC["every tracked-emoji event → reconcile: read the message's current reactors (bounded paged REST per group emoji)<br/>and replace the (message, group) rows — missed events (offline / pre-feature) self-heal"]
+    REC --> SCORE["live score = COUNT(DISTINCT ReactorId) over the group's current rows (canonical + alias keys), all-time (FR-219/230)<br/>— one reactor = one vote per (message, group); removing one of the group's emojis keeps the vote while another remains<br/>peak = max live score ever observed for (guild, emoji group, message) — ReactionHighscore.PeakScore, never decreases<br/>(removals lower only the live score); EVERY display (announcement, on-demand board, permanent board) shows peaks, never live counts"]
+    SCORE --> LEAD{"peak strictly > incumbent leader's peak for (guild, emoji)?"}
+    LEAD -->|"yes"| ANN["announcement (FR-221) — one post per (guild, emoji, message): no post yet → create it, store AnnouncementPostId (FR-226);<br/>tie keeps incumbent · no leader yet = inaugural highscore; peak rises on a message with a post → EDIT that post<br/>in place (new peak), never repost; removal → never creates or edits it"]
+    LEAD -->|"no"| BOARD
+    ANN --> BOARD["every tracked-emoji ReactionAdded/ReactionRemoved + every admin change → board dirty → re-render<br/>permanent post (if ReactionHighscoreBoardChannelId set, FR-224): create once (store ReactionHighscoreBoardMessageId),<br/>then edit in place; ranks and displays by peak, like !reactionhighscores; re-create once if deleted<br/>edit throttle with deferral (all bot-maintained posts): ≤ 1 edit / PostEditMinIntervalSeconds — an edit due inside the<br/>interval is deferred to lastEdit + PostEditMinIntervalSeconds (TimeProvider-scheduled), changes meanwhile coalesced<br/>into that single edit; identical content → skip"]
 ```
 
 - **Per-guild uniqueness** (FR-228, mirroring FR-42 for quotes): all tables are keyed by `GuildId`, the announcement/board channels are columns of the per-guild `GuildSetting` row, the intake resolves the guild from the reacted-to message's channel, and every command reads/writes only the invoking guild's rows.
@@ -812,16 +807,20 @@ Absent/invalid values fall back to the defaults below, except secret keys, which
 
 Containerized via `HambotV2/Dockerfile` (multi-stage .NET 10 build → runtime-only image on the ASP.NET Core base — required by the in-process MCP endpoint — plus `postgresql-client-17` for the in-bot backup commands). Build context is the repo root; the image is secret-free.
 
+```mermaid
+flowchart TD
+    subgraph COMP["docker-compose.yml"]
+        DB["db — postgres:17, healthcheck, db-data volume"]
+        BOT["bot — waits for db healthy; env secrets from .env; MCP port published loopback-only;<br/>mounts the shared backups volume"]
+        BKP["backup — sidecar (scripts/backup/: postgres:17-alpine + rclone) on the backups volume<br/>(chmod 1777) → writes dumps + .backup-status"]
+    end
+    DB -->|"healthy"| BOT
+    BOT ---|"shared backups volume"| BKP
 ```
-┌─ docker-compose.yml ──────────────────────────────────────────────────────┐
-│ db      postgres:17, healthcheck, db-data volume                          │
-│ bot     waits for db healthy; env secrets from .env; MCP port published   │
-│         loopback-only; mounts the shared backups volume                   │
-│ backup  sidecar (scripts/backup/: postgres:17-alpine + rclone) on the     │
-│         backups volume (chmod 1777) → writes dumps + .backup-status       │
-└───────────────────────────────────────────────────────────────────────────┘
-   cp .env.example .env   # DISCORD_BOT_TOKEN, POSTGRES_PASSWORD
-   docker compose up -d --build
+
+```bash
+cp .env.example .env   # DISCORD_BOT_TOKEN, POSTGRES_PASSWORD
+docker compose up -d --build
 ```
 
 Startup order: **config validation → migrations → gateway login**; any failure is a critical log line and non-zero exit. Compose defaults the connection string to the `db` service (`host.docker.internal` for plain containers).
@@ -830,18 +829,12 @@ The Torque upload port (§3.24) is the second published port and the only one de
 
 ### 5.1 CI/CD pipeline — Jenkins auto-deploy
 
-```
-push ──► Jenkinsfile: Build (Release, warnings as errors) ──► Test (dotnet test, TRX archived)
-                                                            ──► tag v<major.minor.patch>? ──no──► stop (never deploy)
-                                                                 │ yes
-                                                                 ▼
-                              Deploy: SSH to server → scripts/deploy.sh:
-                              snapshot running image (rollback point) → pull base images, build new
-                              image before touching containers → swap only changed containers (secrets
-                              only from the server's gitignored .env) → poll startup lines ("Database
-                              migrations applied successfully", "Discord gateway connection established.",
-                              "Bot version: <expected>") → rollback + non-zero exit if absent; else prune
-                              dangling images, write .deploy-info
+```mermaid
+flowchart TD
+    PUSH["push"] --> BUILD["Jenkinsfile: Build (Release, warnings as errors)"] --> TEST["Test (dotnet test, TRX archived)"]
+    TEST --> TAG{"tag v&lt;major.minor.patch&gt;?"}
+    TAG -->|"no"| STOP["stop (never deploy)"]
+    TAG -->|"yes"| DEPLOY["Deploy: SSH to server → scripts/deploy.sh — snapshot running image (rollback point) → pull base images,<br/>build new image before touching containers → swap only changed containers (secrets only from the server's<br/>gitignored .env) → poll startup lines ('Database migrations applied successfully', 'Discord gateway connection<br/>established.', 'Bot version: &lt;expected&gt;') → rollback + non-zero exit if absent; else prune dangling images, write .deploy-info"]
 ```
 
 One-time server prep: `hambot-deploy` user in the docker group, clone at `/opt/hambotv2`, `.env` filled there (the pipeline never touches it), SSH key credential in Jenkins (`DEPLOY_HOST/USER/DIR/CREDENTIAL`, SSH Agent plugin). Full guide: [`jenkins-cicd.md`](jenkins-cicd.md).
@@ -858,14 +851,12 @@ One-time server prep: `hambot-deploy` user in the docker group, clone at `/opt/h
 
 `Jenkinsfile.security` — separate scheduled job (cron `0 4 * * 0`), deliberately not the main job and holding **no credentials**, so a scan can never reach production:
 
-```
-Build (warnings as errors, no tests) ──► SBOM (pinned dotnet CycloneDX per project + pinned jq)
-  ──► Image (docker build --pull + docker save the deployment image — never pushed or started)
-  ──► Scan (Trivy over SBOMs + saved tarball, JSON, --exit-code 0: findings never fail a stage;
-       tool/DB failures fail the build)
-  ──► Report (jq severity summary + fixable/awaiting-upstream split; HIGH/CRITICAL in the
-       deployed tree — HambotV2 SBOM + image, BotTests excluded — mark the build UNSTABLE,
-       never FAILED); artifacts under security/ archived (~26 builds)
+```mermaid
+flowchart TD
+    B["Build (warnings as errors, no tests)"] --> S["SBOM (pinned dotnet CycloneDX per project + pinned jq)"]
+    S --> I["Image (docker build --pull + docker save the deployment image — never pushed or started)"]
+    I --> SC["Scan (Trivy over SBOMs + saved tarball, JSON, --exit-code 0: findings never fail a stage; tool/DB failures fail the build)"]
+    SC --> R["Report (jq severity summary + fixable/awaiting-upstream split; HIGH/CRITICAL in the deployed tree —<br/>HambotV2 SBOM + image, BotTests excluded — mark the build UNSTABLE, never FAILED);<br/>artifacts under security/ archived (~26 builds)"]
 ```
 
 Base images are pulled in both builds — the scan's `docker build --pull` and the deploy's `docker compose build --pull` (§5.1) — so a cached base layer cannot pin the report to a runtime/OS patch the registry already replaced. Findings split on `FixedVersion`: one with a published fix clears on the next build once installed; one without is accepted risk — listed, never hidden behind an ignore file. The Jenkins container needs the host Docker socket + CLI mounted for the Image stage (same accepted trade-off as §5.1).
@@ -874,15 +865,13 @@ Base images are pulled in both builds — the scan's `docker build --pull` and t
 
 `Jenkinsfile.security-fix` — a third job, fired by an `upstream` trigger every time the §5.3 scan job completes (threshold UNSTABLE: SUCCESS and UNSTABLE fire, FAILURE/ABORTED do not — a broken scan never produces a PR). It holds only a GitHub PAT (contents + pull requests write): never deploy or bot credentials, never merges, never touches the running stack.
 
-```
-Checkout security/autofix-criticals from origin/master
-  → copyArtifacts(lastWithArtifacts) from the §5.3 job
-  → pinned jq + gh installed into the workspace
-  → scripts/security/autofix-criticals.sh: CRITICAL findings only; every direct PackageReference
-     whose package has a published FixedVersion is bumped to the highest fixed version within the
-     installed major (a cross-major fix is a breaking-change decision, left for a human)
-  → dotnet build + test on the patched tree (red = no PR)
-  → git push --force-with-lease (the branch is automation-owned) → gh pr create (draft by default)
+```mermaid
+flowchart TD
+    A["Checkout security/autofix-criticals from origin/master"] --> B["copyArtifacts(lastWithArtifacts) from the §5.3 job"]
+    B --> C["pinned jq + gh installed into the workspace"]
+    C --> D["scripts/security/autofix-criticals.sh — CRITICAL findings only; every direct PackageReference whose package<br/>has a published FixedVersion is bumped to the highest fixed version within the installed major<br/>(a cross-major fix is a breaking-change decision, left for a human)"]
+    D --> E["dotnet build + test on the patched tree (red = no PR)"]
+    E --> F["git push --force-with-lease (the branch is automation-owned) → gh pr create (draft by default)"]
 ```
 
 Auto-fixable: CRITICAL NuGet findings with a `FixedVersion` in the installed major that map to a direct `PackageReference` in `HambotV2/HambotV2.csproj` / `BotTests/BotTests.csproj`. Everything else — cross-major fixes, transitive-only packages, no published fix, image/apt layers — is listed in the PR body as manual notes. No actionable CRITICALs → green build, no PR. Full setup guide: [`jenkins-cicd.md`](jenkins-cicd.md) §11.
