@@ -45,8 +45,10 @@ RUN apt-get update \
 # ca-certificates stays: .NET resolves Discord/LLM/MCP TLS through the system CA bundle.
 # The bot runs no pg tools. On-demand work goes to the sidecar over request files
 # (design §5.2). The bot joins the sidecar's group (gid 2000) for volume access.
-RUN groupadd -g 2000 backup \
-    && usermod -aG backup app
+# The noble base image already ships a `backup` group (gid 34), so the shared
+# group gets a distinct name here; volume access goes by gid, not by name.
+RUN groupadd -g 2000 backupshare \
+    && usermod -aG backupshare app
 # USER by name, not $APP_UID, so the runtime applies the supplementary group.
 USER app
 WORKDIR /app
