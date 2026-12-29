@@ -2,7 +2,8 @@
 # matching the database server; rclone pushes dumps offsite; jq writes the status file.
 FROM postgres:17-alpine
 
-RUN apk add --no-cache bash rclone jq
+# su-exec is not bundled in postgres:17-alpine (it ships gosu); the entrypoint drops via su-exec.
+RUN apk add --no-cache bash rclone jq su-exec
 
 # The loop runs as this user (the entrypoint drops to it via su-exec).
 # The bot image joins the same group (gid 2000).

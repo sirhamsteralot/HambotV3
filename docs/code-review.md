@@ -14,6 +14,7 @@ No outstanding findings — every row of this chapter was resolved on 2026-12-25
 
 | Severity | Location | Finding → fix |
 |---|---|---|
+| medium | `Watchdog/OperatorNotificationSender.cs:40-46` | owner DM path threw a `NullReferenceException` inside Discord.Net's `RestDMChannel` constructor during a live watchdog alert (observed in field testing, 2026-12-25); the publisher fell back to the operator channel, so owner DMs silently never arrive → reproduce, isolate the trigger (cached vs REST user), and fix or document the fallback |
 | high | `Commands/SystemCommands/CommandPermission.cs:55` **(×2, verified)** | escalation guard treats a missing override row as tier 0 (`?? PermissionTier.Everyone`) instead of the command's built-in tier — a tier-2 admin can lower an unmodified tier-4 command (`health`, `restorebackup`) and invoke it → resolve `DefaultPermissionTier` via `ICommandService`; add a no-override regression test |
 | high | `Connections/DiscordClient.cs:130`; `Commands/VirtualCommandRunner.cs:52-56` **(×2)** | disposable transient handlers resolved from the root provider — MS.DI retains every handler and `DatabaseContext` until shutdown (per-message memory growth) → `IServiceScopeFactory`, one scope per message |
 | high | `Llm/ChatContextCollector.cs:85-92` **(×2)** | character-cap loop subtracts line lengths without removing lines — over-budget context returned, single oversized line passed through, `RemoveAt` branch unreachable → evict oldest lines inside the loop |
